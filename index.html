@@ -64,6 +64,7 @@ ul.list li button{min-height:30px;padding:2px 10px;font-size:13px}
 .meter{height:8px;border-radius:4px;background:#283044;overflow:hidden;margin-top:6px}
 .meter i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
 details summary{cursor:pointer}
+.gpuwarn{position:absolute;left:12px;right:12px;bottom:68px;z-index:4;background:#3a1d24ee;border:1px solid #ff5d73;color:#ffd9de;padding:10px 12px;border-radius:10px;font-size:13px;max-width:640px}
 
 </style>
 </head>
@@ -144,7 +145,7 @@ import {FilesetResolver,PoseLandmarker} from "https://cdn.jsdelivr.net/npm/@medi
 const V3=THREE.Vector3;
 const _a=new V3(),_b=new V3(),_c=new V3(),_m=new THREE.Matrix4(),_up=new V3(0,1,0);
 function createStage(box){
-  const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+  const renderer=new THREE.WebGLRenderer({antialias:(window.devicePixelRatio||1)<1.5,preserveDrawingBuffer:true});
   renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -160,7 +161,14 @@ function createStage(box){
   floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
   const grid=new THREE.GridHelper(20,40,0x2f3f63,0x212b44);grid.position.y=.002;scene.add(grid);
   const ring=new THREE.Mesh(new THREE.RingGeometry(.48,.5,64),new THREE.MeshBasicMaterial({color:0x38e1b0,transparent:true,opacity:.35}));ring.rotation.x=-Math.PI/2;ring.position.y=.004;scene.add(ring);
-  const st={renderer,scene,cam,ctl,sun,follow:false,lastRoot:new V3(0,0,0),
+  // hafif modda gerçek gölge yerine ucuz yumuşak leke
+  const bc=document.createElement("canvas");bc.width=bc.height=64;const bg=bc.getContext("2d"),gr=bg.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,"rgba(0,0,0,.55)");gr.addColorStop(1,"rgba(0,0,0,0)");bg.fillStyle=gr;bg.fillRect(0,0,64,64);
+  const blob=new THREE.Mesh(new THREE.PlaneGeometry(1.1,1.1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(bc),transparent:true,depthWrite:false}));blob.rotation.x=-Math.PI/2;blob.position.y=.006;blob.visible=false;scene.add(blob);
+  let busy=0;ctl.addEventListener("start",()=>busy=1);ctl.addEventListener("end",()=>busy=performance.now()+800);
+  let gpu="";try{const gl=renderer.getContext(),ext=gl.getExtension("WEBGL_debug_renderer_info");gpu=String(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER))}catch(e){}
+  const software=/swiftshader|llvmpipe|software|basic render/i.test(gpu);
+  if(software){const w=document.createElement("div");w.className="gpuwarn";w.innerHTML="<b>Donanım hızlandırma kapalı.</b> 3D ekran kartı yerine işlemcide çiziliyor; bilgisayarı ve arkadaki videoları yavaşlatır.<br><b>Chrome:</b> Ayarlar → Sistem → “Kullanılabilir olduğunda grafik hızlandırmayı kullan” → aç → Yeniden başlat. <b>Edge:</b> Ayarlar → Sistem ve performans → aynı ayar.";box.append(w)}
+  const st={renderer,scene,cam,ctl,sun,follow:false,gpu:gpu.replace(/^ANGLE \(|\)$/g,"").split(",").slice(0,2).join(",").slice(0,60),software,lastRoot:new V3(0,0,0),
     resize(){const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()},
     view(name,c=st.lastRoot){
       st.follow=name==="takip";const t=new V3(c.x,1,c.z);
@@ -168,8 +176,10 @@ function createStage(box){
       cam.position.set(c.x+pos[0],pos[1],c.z+pos[2]);ctl.target.copy(t);ctl.update();
     },
     light:false,
-    setLight(on){st.light=on;renderer.setPixelRatio(on?1:Math.min(2,window.devicePixelRatio||1));sun.castShadow=!on;renderer.shadowMap.autoUpdate=!on;renderer.shadowMap.needsUpdate=true;st.resize()},
-    render(root){
+    setLight(on){st.light=on;renderer.setPixelRatio(on?1:Math.min(2,window.devicePixelRatio||1));sun.castShadow=!on;blob.visible=on;renderer.shadowMap.autoUpdate=!on;renderer.shadowMap.needsUpdate=true;st.resize()},
+    // kare sınırı: hafif modda 30, kalitede 60; hareket yoksa saniyede 5 kare (bilgisayarı ve videoları yormasın)
+    lastR:0,due(now,active){const user=busy===1||busy>now,fps=(active||user)?(st.light?30:60):5;if(now-st.lastR<1000/fps-2)return false;st.lastR=now;return true},
+    render(root){if(root){blob.position.x=root.x;blob.position.z=root.z}
       if(root){if(st.follow){const dx=root.x-st.lastRoot.x,dz=root.z-st.lastRoot.z;cam.position.x+=dx;cam.position.z+=dz;ctl.target.x+=dx;ctl.target.z+=dz}
         st.lastRoot.set(root.x,0,root.z);ring.position.x=root.x;ring.position.z=root.z;sun.position.set(root.x+2.5,5.5,root.z+3.5);sun.target.position.set(root.x,0,root.z)}
       ctl.update();renderer.render(scene,cam);
@@ -454,6 +464,7 @@ async function start(){
 const tick=new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),33)"],{type:"text/javascript"})));
 tick.onmessage=()=>{if(document.hidden)step(false)};
 function loop(){step(true);requestAnimationFrame(loop)}
+stage.setLight(true);
 requestAnimationFrame(loop);
 function mirrorInto(P,vis){for(let j=0;j<33;j++){const s=P[MIRR[j]];Pm[j].set(-s.x,s.y,s.z);Vm[j]=vis[MIRR[j]]}}
 function step(draw){
@@ -470,14 +481,14 @@ function step(draw){
     broadcast(now);
     if(runs>90&&ms>45&&qual!=="lite"&&!loading){pickQual(qual==="heavy"?"full":"lite");toast("Bilgisayar zorlandı, daha hızlı modele geçildi")}
   }
-  if(!draw)return;
+  if(!draw||!stage.due(now,!!cur))return;
   if(cur){
     if($("mirror").checked){mirrorInto(cur.P,cur.vis);man.update(Pm,Vm)}else man.update(cur.P,cur.vis);
     man.setVisible(true);
   }else if(lm)man.setVisible(false);
   const rx=cur?($("mirror").checked?-cur.root.x:cur.root.x):0;
   stage.render(cur?{x:rx,z:cur.root.z}:null);
-  rf++;if(now-rfT>3000){const r=rf*1000/(now-rfT);rf=0;rfT=now;if(r<30&&!stage.light&&lm){stage.setLight(true);toast("Bilgisayarı yormamak için 3D hafif moda alındı")}}
+  rf++;if(now-rfT>3000){const r=rf*1000/(now-rfT);rf=0;rfT=now;void r;}
   if(!$("camBox").hidden&&video.readyState>=2)drawCam(now);
 }
 function drawCam(now){
