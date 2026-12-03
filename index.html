@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hareket Yayını</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0b0e15;--panel:#151a25;--line:#283044;--ink:#eef1f6;--mut:#8d97ab;--acc:#38e1b0;--acc2:#5fe6ff;--warn:#ffb347;--bad:#ff5d73}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid #1e2534}
+h1{font-size:18px;margin:0 auto 0 0}
+h2{font-size:15px;margin:16px 0 8px}
+section>h2:first-child{margin-top:0}
+.pill{font-size:13px;padding:4px 10px;border-radius:99px;background:#222a3b;color:var(--mut)}
+.pill.on{background:#ff5d7322;color:#ff8798}
+.pill.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff5d73;margin-right:6px;animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.3}}
+@media(prefers-reduced-motion:reduce){.pill.on::before{animation:none}}
+a.lnk{color:var(--acc2);font-size:14px}
+button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer;min-height:40px}
+button:hover{border-color:#4a5574}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.on,button.pri{background:var(--acc);color:#04130e;border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+input[type=text],input[type=password]{font:inherit;font-size:16px;width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:#0f131c;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+label.ck{display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+.seg,.row{display:flex;gap:6px;flex-wrap:wrap}
+.row{margin-top:10px}
+.mut{color:var(--mut);font-size:13px;margin:0}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;padding:16px 18px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.stage{position:relative;border-radius:14px;overflow:hidden;background:#0d1220;min-height:440px;height:calc(100vh - 110px)}
+.stage canvas.gl{display:block;width:100%;height:100%}
+.stage>canvas{position:absolute;inset:0;width:100%;height:100%}
+aside{background:var(--panel);border-radius:14px;padding:16px;align-self:start}
+aside section+section{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:#0b0e15e6;z-index:5}
+.msg[hidden]{display:none}
+.big{font-size:17px;padding:13px 26px;background:var(--acc);color:#04130e;border:0;font-weight:700;margin-top:14px}
+.hud{position:absolute;left:12px;top:12px;font-size:13px;background:#0009;padding:6px 10px;border-radius:8px;z-index:2;max-width:60%}
+.hud b{color:var(--acc)}
+.warn{color:var(--warn)}
+.views{position:absolute;right:12px;bottom:12px;display:flex;gap:6px;flex-wrap:wrap;z-index:2;justify-content:flex-end}
+.views button{min-height:34px;padding:4px 10px;font-size:13px;background:#0b0e15cc}
+.cam{position:absolute;right:12px;top:12px;width:min(30%,260px);aspect-ratio:16/9;border-radius:10px;overflow:hidden;border:2px solid #ffffff30;z-index:2;background:#000}
+.cam canvas{width:100%;height:100%;display:block}
+.toast{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#ffd23f;color:#1a1400;font-weight:600;padding:6px 14px;border-radius:10px;font-size:14px;z-index:6}
+.toast[hidden]{display:none}
+.react{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+.react span{position:absolute;bottom:60px;font-size:40px;animation:up 2.6s ease-out forwards;text-align:center}
+.react small{display:block;font-size:12px;background:#0009;border-radius:6px;padding:1px 6px;color:#fff}
+@keyframes up{from{transform:translateY(0);opacity:1}to{transform:translateY(-320px);opacity:0}}
+.code{font:700 34px/1.1 ui-monospace,Consolas,monospace;letter-spacing:.12em;color:var(--acc2);margin:6px 0}
+ul.list{list-style:none;padding:0;margin:8px 0 0}
+ul.list li{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}
+ul.list li button{min-height:30px;padding:2px 10px;font-size:13px}
+.stat{display:flex;justify-content:space-between;padding:4px 0;font-size:14px}
+.stat b{font-variant-numeric:tabular-nums}
+.meter{height:8px;border-radius:4px;background:#283044;overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+details summary{cursor:pointer}
+
+</style>
+</head>
+<body>
+<header>
+  <h1>Hareket Yayını</h1>
+  <span class="pill" id="live">Yayın kapalı</span>
+  <a class="lnk" href="izle.html" target="_blank" rel="noopener">İzleyici sayfası</a>
+  <a class="lnk" href="oyunlar.html">Kamera oyunları</a>
+</header>
+<main>
+  <div class="stage" id="stage">
+    <div class="cam" id="camBox" hidden><canvas id="cv"></canvas></div>
+    <div class="hud" id="hud">3D sahne hazır</div>
+    <div class="views" id="views"><button data-v="on">Ön</button><button data-v="yan">Yan</button><button data-v="ust">Üst</button><button data-v="arka">Arka</button><button data-v="takip">Takip et</button></div>
+    <div class="react" id="react"></div>
+    <div class="toast" id="toast" hidden></div>
+    <div class="msg" id="msg"><div>
+      <div style="max-width:460px">Kameranı aç; vücudun 3D mankene aktarılsın, arkadaşların başka bir evden canlı izlesin.<br><span class="mut">Görüntün hiçbir yere gitmez; sadece eklemlerinin konumu paylaşılır.</span></div>
+      <button class="big" id="go">Kamerayı başlat</button>
+    </div></div>
+  </div>
+  <aside>
+    <section>
+      <h2>Takip</h2>
+      <div class="seg" id="qual"><button data-q="lite">Hızlı</button><button data-q="full" class="on">Dengeli</button><button data-q="heavy">En iyi</button></div>
+      <p class="mut" id="qualHelp" style="margin-top:6px"></p>
+      <div class="stat" style="margin-top:8px"><span>Takip kalitesi</span><b id="qv">—</b></div>
+      <div class="meter"><i id="qm"></i></div>
+      <h2>Yumuşatma <span class="mut" id="smv"></span></h2>
+      <input type="range" id="smooth" min="1" max="10" value="5">
+      <p class="mut">Az: anında ama titrek · Çok: pürüzsüz ama gecikmeli</p>
+      <label class="ck"><input type="checkbox" id="bones" checked> Kol ve bacak boyunu sabit tut</label>
+      <label class="ck"><input type="checkbox" id="rootOn" checked> Odada yürümemi göster</label>
+      <label class="ck"><input type="checkbox" id="mirror" checked> Ayna gibi göster (sadece bende)</label>
+      <label class="ck"><input type="checkbox" id="trails"> Ellerimden iz bıraksın</label>
+      <label class="ck"><input type="checkbox" id="camOn" checked> Kamera önizlemesi</label>
+      <div class="row"><button id="calib">T-pozuyla kalibre et</button></div>
+      <p class="mut" style="margin-top:6px">Kollar yana açık, dik dur. Kemik boyları ve odadaki başlangıç noktan ölçülür.</p>
+    </section>
+    <section>
+      <h2>Canlı yayın</h2>
+      <div id="setup">
+        <label class="mut" for="myName">Adın (izleyiciler görür)</label>
+        <input type="text" id="myName" maxlength="20" placeholder="ör. Rüzgar">
+        <label class="mut" for="pin" style="display:block;margin-top:8px">PIN (izleyiciler girmek için ister)</label>
+        <input type="text" id="pin" maxlength="8" inputmode="numeric" autocomplete="off">
+        <div class="row"><button class="pri" id="bcStart" disabled>Yayını başlat</button></div>
+        <p class="mut" style="margin-top:6px">Önce kamerayı başlat. Bağlantı doğrudan ve şifreli kurulur; PIN'i bilmeyen giremez.</p>
+      </div>
+      <div id="onair" hidden>
+        <p class="mut">Oda kodu</p>
+        <div class="code" id="code">——</div>
+        <p class="mut">PIN: <b id="pinShow"></b></p>
+        <div id="linkBox"></div>
+        <div class="row"><button id="copyMsg">Davet mesajını kopyala</button><button id="bcStop">Yayını bitir</button></div>
+        <h2>İzleyiciler <span class="mut" id="vc">0</span></h2>
+        <ul class="list" id="vlist"><li class="mut">Henüz kimse yok</li></ul>
+      </div>
+    </section>
+    <details style="margin-top:14px"><summary class="mut">Daha iyi takip için ipuçları</summary>
+      <ul class="mut" style="padding-left:18px;margin:6px 0 0">
+        <li>Kameradan 2–3 m uzaklaş; başından ayağına kadar görün.</li>
+        <li>Işık önden gelsin, arkanda pencere olmasın.</li>
+        <li>Vücut hatlarını gösteren kıyafet, bol kıyafetten iyi takip edilir.</li>
+        <li>Başlarken bir kere T-pozuyla kalibre et.</li>
+        <li>Bilgisayar zorlanırsa kaliteyi "Hızlı"ya al.</li>
+      </ul>
+    </details>
+  </aside>
+</main>
+<video id="v" playsinline muted hidden></video>
+<script type="module">
+import * as THREE from "three";
+import {OrbitControls} from "three/addons/controls/OrbitControls.js";
+import {FilesetResolver,PoseLandmarker} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+// ================= 3D SAHNE + MANKEN (yayıncı ve izleyici ortak) =================
+const V3=THREE.Vector3;
+const _a=new V3(),_b=new V3(),_c=new V3(),_m=new THREE.Matrix4(),_up=new V3(0,1,0);
+function createStage(box){
+  const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace=THREE.SRGBColorSpace;
+  renderer.domElement.className="gl";box.prepend(renderer.domElement);
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x0d1220);scene.fog=new THREE.Fog(0x0d1220,9,24);
+  const cam=new THREE.PerspectiveCamera(40,1,.05,100);cam.position.set(0,1.45,4.4);
+  const ctl=new OrbitControls(cam,renderer.domElement);ctl.target.set(0,1,0);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*.495;ctl.minDistance=.8;ctl.maxDistance=14;
+  scene.add(new THREE.HemisphereLight(0xd6ecff,0x161b28,1.1));
+  const sun=new THREE.DirectionalLight(0xffffff,1.8);sun.position.set(2.5,5.5,3.5);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+  Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:.5,far:16});sun.shadow.bias=-.0004;scene.add(sun);scene.add(sun.target);
+  const rim=new THREE.DirectionalLight(0x5fe6ff,.7);rim.position.set(-3,2.5,-3.5);scene.add(rim);
+  const floor=new THREE.Mesh(new THREE.CircleGeometry(10,72),new THREE.MeshStandardMaterial({color:0x182033,roughness:.95}));
+  floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+  const grid=new THREE.GridHelper(20,40,0x2f3f63,0x212b44);grid.position.y=.002;scene.add(grid);
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.48,.5,64),new THREE.MeshBasicMaterial({color:0x38e1b0,transparent:true,opacity:.35}));ring.rotation.x=-Math.PI/2;ring.position.y=.004;scene.add(ring);
+  const st={renderer,scene,cam,ctl,sun,follow:false,lastRoot:new V3(0,0,0),
+    resize(){const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()},
+    view(name,c=st.lastRoot){
+      st.follow=name==="takip";const t=new V3(c.x,1,c.z);
+      const pos={on:[0,1.45,4.4],yan:[4.4,1.45,0],ust:[0,6.5,.6],arka:[0,1.6,-4.4],takip:[0,1.6,4]}[name]||[0,1.45,4.4];
+      cam.position.set(c.x+pos[0],pos[1],c.z+pos[2]);ctl.target.copy(t);ctl.update();
+    },
+    render(root){
+      if(root){if(st.follow){const dx=root.x-st.lastRoot.x,dz=root.z-st.lastRoot.z;cam.position.x+=dx;cam.position.z+=dz;ctl.target.x+=dx;ctl.target.z+=dz}
+        st.lastRoot.set(root.x,0,root.z);ring.position.x=root.x;ring.position.z=root.z;sun.position.set(root.x+2.5,5.5,root.z+3.5);sun.target.position.set(root.x,0,root.z)}
+      ctl.update();renderer.render(scene,cam);
+    }
+  };
+  new ResizeObserver(()=>st.resize()).observe(box);st.resize();
+  return st;
+}
+class Manken{
+  constructor(scene,{color=0xdfe3ea,accent=0x38e1b0}={}){
+    this.g=new THREE.Group();scene.add(this.g);
+    const std=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.42,metalness:.08,...o});
+    this.M={body:std(color),bodyDim:std(color,{transparent:true,opacity:.28,depthWrite:false}),
+      joint:std(accent,{emissive:accent,emissiveIntensity:.18}),jointDim:std(accent,{transparent:true,opacity:.25,depthWrite:false}),
+      dark:std(0x1b2232,{roughness:.2,metalness:.4}),eye:new THREE.MeshBasicMaterial({color:0x5fe6ff})};
+    const mesh=(geo,mat)=>{const m=new THREE.Mesh(geo,mat);m.castShadow=true;this.g.add(m);return m};
+    const cyl=new THREE.CylinderGeometry(1,.82,1,18),sph=new THREE.SphereGeometry(1,20,14),cap=new THREE.CapsuleGeometry(.5,1,8,18),boxG=new THREE.BoxGeometry(1,1,1);
+    this.segs=[[11,13,.055],[13,15,.045],[12,14,.055],[14,16,.045],[23,25,.075],[25,27,.058],[24,26,.075],[26,28,.058]].map(([a,b,r])=>({a,b,r,m:mesh(cyl,this.M.body)}));
+    this.joints=[[11,.065],[12,.065],[13,.052],[14,.052],[15,.042],[16,.042],[23,.07],[24,.07],[25,.065],[26,.065],[27,.05],[28,.05]].map(([j,r])=>{const m=mesh(sph,this.M.joint);m.scale.setScalar(r);return{j,m}});
+    this.chest=mesh(cap,this.M.body);this.belly=mesh(cap,this.M.body);this.pelvis=mesh(sph,this.M.body);this.neck=mesh(cyl,this.M.body);
+    this.head=new THREE.Group();this.g.add(this.head);
+    const hs=new THREE.Mesh(sph,this.M.body);hs.scale.set(.1,.12,.11);hs.castShadow=true;this.head.add(hs);
+    const visor=new THREE.Mesh(boxG,this.M.dark);visor.scale.set(.15,.045,.04);visor.position.set(0,.015,.09);this.head.add(visor);
+    for(const sx of [-1,1]){const e=new THREE.Mesh(sph,this.M.eye);e.scale.setScalar(.012);e.position.set(sx*.035,.017,.112);this.head.add(e)}
+    this.hands=[15,16].map(w=>({w,palm:mesh(boxG,this.M.body),thumb:mesh(cyl,this.M.body)}));
+    this.feet=[[27,29,31],[28,30,32]].map(([a,h,t])=>({a,h,t,m:mesh(boxG,this.M.body)}));
+    this.trails=[15,16].map(j=>{const n=48,geo=new THREE.BufferGeometry();geo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(n*3),3));
+      const line=new THREE.Line(geo,new THREE.LineBasicMaterial({color:j===15?0xff6bd6:0x5fe6ff,transparent:true,opacity:.85}));line.frustumCulled=false;line.visible=false;this.g.add(line);return{j,n,line,pts:[]}});
+    this.showTrails=false;this.visible=true;
+  }
+  setTrails(on){this.showTrails=on;for(const t of this.trails){t.line.visible=on;t.pts=[]}}
+  setVisible(v){this.g.visible=v;this.visible=v}
+  seg(m,a,b,r){_a.subVectors(b,a);const L=_a.length()||1e-4;m.position.addVectors(a,b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(_up,_a.multiplyScalar(1/L));m.scale.set(r,L,r)}
+  basis(m,x,y,pos,sx,sy,sz){ // x,y yaklaşık eksenler → dik taban
+    const Y=_b.copy(y).normalize(),Z=_c.crossVectors(x,Y).normalize(),X=new V3().crossVectors(Y,Z).normalize();
+    _m.makeBasis(X,Y,Z);m.quaternion.setFromRotationMatrix(_m);m.position.copy(pos);m.scale.set(sx,sy,sz);
+  }
+  update(P,vis){
+    const dim=j=>vis[j]<.5;
+    for(const s of this.segs){this.seg(s.m,P[s.a],P[s.b],s.r);s.m.material=dim(s.a)||dim(s.b)?this.M.bodyDim:this.M.body}
+    for(const o of this.joints){o.m.position.copy(P[o.j]);o.m.material=dim(o.j)?this.M.jointDim:this.M.joint}
+    const sm=new V3().addVectors(P[11],P[12]).multiplyScalar(.5),hm=new V3().addVectors(P[23],P[24]).multiplyScalar(.5);
+    const across=new V3().subVectors(P[11],P[12]),spine=new V3().subVectors(sm,hm),tl=spine.length()||.5,sw=across.length()||.36,hw=new V3().subVectors(P[23],P[24]).length()||.26;
+    this.basis(this.chest,across,spine,new V3().lerpVectors(hm,sm,.66),sw*.9,tl*.36,.24);
+    this.basis(this.belly,new V3().subVectors(P[23],P[24]),spine,new V3().lerpVectors(hm,sm,.28),hw*1.15,tl*.2,.21);
+    this.basis(this.pelvis,new V3().subVectors(P[23],P[24]),spine,hm.clone().addScaledVector(spine,-.06/tl),hw*.75,.09,.12);
+    // kafa
+    const ear=new V3().addVectors(P[7],P[8]).multiplyScalar(.5),eye=new V3().addVectors(P[2],P[5]).multiplyScalar(.5),mouth=new V3().addVectors(P[9],P[10]).multiplyScalar(.5);
+    const hx=new V3().subVectors(P[7],P[8]);if(hx.lengthSq()<1e-6)hx.copy(across);
+    const hy=new V3().subVectors(eye,mouth);if(hy.lengthSq()<1e-6)hy.copy(spine);hy.normalize().multiplyScalar(.7).add(spine.clone().normalize().multiplyScalar(.3));
+    const hc=ear.clone().lerp(P[0],.35);
+    this.basis(this.head,hx,hy,hc,1,1,1);
+    const neckTop=hc.clone().addScaledVector(hy.normalize(),-.09);this.seg(this.neck,sm,neckTop,.045);
+    for(const h of this.hands){const w=P[h.w],i=P[h.w+4],p=P[h.w+2],t=P[h.w+6];
+      const dir=new V3().addVectors(i,p).multiplyScalar(.5).sub(w),side=new V3().subVectors(i,p);
+      const len=Math.max(.06,dir.length()*1.25),pc=w.clone().addScaledVector(dir,.62);
+      const nrm=new V3().crossVectors(side,dir);this.basis(h.palm,side,dir,pc,.085,len,.028);
+      this.seg(h.thumb,w,t,.014);h.palm.material=h.thumb.material=dim(h.w)?this.M.bodyDim:this.M.body;}
+    for(const f of this.feet){const a=P[f.a],h=P[f.h],t=P[f.t],dir=new V3().subVectors(t,h),len=Math.max(.12,dir.length()*1.1);
+      const up=new V3().subVectors(a,h),pos=new V3().addVectors(h,t).multiplyScalar(.5);pos.y=Math.max(.03,pos.y);
+      // kutunun uzun ekseni Z (topuktan parmağa), Y yukarı
+      const Z=dir.clone().normalize(),X=new V3().crossVectors(up,Z).normalize(),Y=new V3().crossVectors(Z,X);
+      _m.makeBasis(X,Y,Z);f.m.quaternion.setFromRotationMatrix(_m);f.m.position.copy(pos);f.m.scale.set(.09,.06,len);
+      f.m.material=dim(f.a)?this.M.bodyDim:this.M.body;}
+    if(this.showTrails)for(const t of this.trails){t.pts.push(P[t.j].clone());if(t.pts.length>t.n)t.pts.shift();const arr=t.line.geometry.attributes.position.array;
+      for(let i=0;i<t.n;i++){const q=t.pts[Math.min(i,t.pts.length-1)]||P[t.j];arr[i*3]=q.x;arr[i*3+1]=q.y;arr[i*3+2]=q.z}t.line.geometry.attributes.position.needsUpdate=true}
+  }
+}
+// iletim formatı: 33 eklem × (x,y,z) milimetre tamsayı + görünürlük basamakları (0-9)
+const packFrame=(P,vis)=>{const p=new Array(99);for(let j=0;j<33;j++){p[j*3]=Math.round(P[j].x*1000);p[j*3+1]=Math.round(P[j].y*1000);p[j*3+2]=Math.round(P[j].z*1000)}let v="";for(let j=0;j<33;j++)v+=Math.max(0,Math.min(9,Math.round(vis[j]*9)));return{p,v}};
+const unpackInto=(f,P,vis)=>{for(let j=0;j<33;j++){P[j].set(f.p[j*3]/1000,f.p[j*3+1]/1000,f.p[j*3+2]/1000);vis[j]=(+f.v[j]||0)/9}};
+const mkPose=()=>[...Array(33)].map(()=>new V3());
+
+// ================= GELİŞMİŞ VÜCUT TAKİBİ =================
+// 1) MediaPipe'ın metre cinsinden 3D noktaları (worldLandmarks)
+// 2) Görünmeyen eklemi zıplatma, son iyi konumda tut
+// 3) One Euro filtresi: durunca titremez, hızlı harekette geride kalmaz
+// 4) Kemik boyu sabitleme: kol/bacak uzayıp kısalmaz (sağ-sol ortalaması)
+// 5) Görüntüden odadaki yer değiştirmeyi tahmin etme + zemine basma
+class Euro{
+  constructor(mc,b,dc=1){this.mc=mc;this.b=b;this.dc=dc;this.x=null;this.dx=0}
+  a(c,dt){const t=1/(2*Math.PI*c);return 1/(1+t/dt)}
+  f(v,dt,k=1){if(this.x===null){this.x=v;return v}const d=(v-this.x)/dt;this.dx+=this.a(this.dc,dt)*(d-this.dx);this.x+=this.a(this.mc*k+this.b*Math.abs(this.dx),dt)*(v-this.x);return this.x}
+  reset(){this.x=null;this.dx=0}
+}
+const CHAIN=[[11,13],[13,15],[15,17],[15,19],[15,21],[12,14],[14,16],[16,18],[16,20],[16,22],[23,25],[25,27],[27,29],[27,31],[24,26],[26,28],[28,30],[28,32]];
+const MIRROR={11:12,12:11,23:24,24:23,13:14,14:13,15:16,16:15,17:18,18:17,19:20,20:19,21:22,22:21,25:26,26:25,27:28,28:27,29:30,30:29,31:32,32:31};
+const LEGS=[25,26,27,28,29,30,31,32];
+class Takip{
+  constructor(){
+    this.opt={smooth:5,bones:true,root:true};
+    this.f=[...Array(33)].map(()=>[new Euro(1.6,1.2),new Euro(1.6,1.2),new Euro(.9,.7)]);
+    this.P=mkPose();this.vis=new Float32Array(33);this.has=false;
+    this.len={};this.samp={};this.calib=null;
+    this.rootF=[new Euro(.5,.6),new Euro(.35,.4)];this.root={x:0,z:0};this.r0=null;
+    this.floor=null;this.legs=1;this.lost=0;this.quality=0;
+  }
+  reset(){for(const f of this.f)f.forEach(e=>e.reset());this.rootF.forEach(e=>e.reset());this.has=false;this.r0=null;this.floor=null}
+  key(a,b){const c=MIRROR[b]?Math.min(b,MIRROR[b]):b,p=MIRROR[a]?Math.min(a,MIRROR[a]):a;return p+"-"+c}
+  learn(a,b,L,force){const k=this.key(a,b),s=this.samp[k]||(this.samp[k]=[]);if(s.length<160||force){s.push(L);if(s.length>160)s.shift()}
+    if(s.length>=12){const t=[...s].sort((x,y)=>x-y);this.len[k]=t[t.length>>1]}}
+  startCalib(){this.calib={t:0,frames:0};for(const k in this.samp)this.samp[k]=[]}
+  process(res,dt,aspect){
+    const wl=res.worldLandmarks&&res.worldLandmarks[0],il=res.landmarks&&res.landmarks[0],s=Math.max(.008,dt/1000);
+    if(!wl||!il){this.lost+=dt;if(this.lost>800&&this.has){this.has=false;this.reset()}return this.has&&this.lastOut?{...this.lastOut,held:true}:null}
+    this.lost=0;
+    const k=Math.max(.25,1.6-this.opt.smooth*.14);
+    for(let j=0;j<33;j++){
+      const v=il[j].visibility??1,f=this.f[j],q=this.P[j];
+      this.vis[j]+=(v-this.vis[j])*.35;
+      if(v<.45&&this.has)continue;            // görünmüyorsa son iyi konumda tut
+      q.set(f[0].f(wl[j].x,s,k),f[1].f(-wl[j].y,s,k),f[2].f(-wl[j].z,s,k));
+    }
+    this.has=true;
+    // kemik boyları: öğren + sabitle
+    const calibrating=!!this.calib;
+    for(const [a,b] of CHAIN)if(this.vis[a]>.8&&this.vis[b]>.8)this.learn(a,b,this.P[a].distanceTo(this.P[b]),calibrating);
+    if(calibrating){this.calib.t+=dt;this.calib.frames++}
+    if(this.opt.bones)for(const [a,b] of CHAIN){
+      const L=this.len[this.key(a,b)];if(!L)continue;const d=new V3().subVectors(this.P[b],this.P[a]),n=d.length();
+      if(n>1e-4)this.P[b].copy(this.P[a]).addScaledVector(d,L/n);
+    }
+    // bacaklar görünmüyorsa (masa başı) nötr ayakta duruş
+    const lv=(this.vis[25]+this.vis[26]+this.vis[27]+this.vis[28])/4;this.legs+=((lv>.5?1:0)-this.legs)*.1;
+    if(this.legs<.5){
+      const th=this.len[this.key(23,25)]||.42,sh=this.len[this.key(25,27)]||.4;
+      for(const [hp,kn,an,he,to] of [[23,25,27,29,31],[24,26,28,30,32]]){const H=this.P[hp];
+        this.P[kn].set(H.x,H.y-th,H.z+.02);this.P[an].set(H.x,H.y-th-sh,H.z);this.P[he].set(H.x,H.y-th-sh-.05,H.z-.05);this.P[to].set(H.x,H.y-th-sh-.07,H.z+.14);
+        for(const j of [kn,an,he,to])this.vis[j]=Math.min(this.vis[j],.3)}
+    }
+    // odada yer değiştirme (görüntüdeki gövde boyutu ve konumundan)
+    if(this.opt.root&&il[23].visibility>.5&&il[24].visibility>.5&&il[11].visibility>.5&&il[12].visibility>.5){
+      const fy=.5/Math.tan(20*Math.PI/180),hu=(il[23].x+il[24].x)/2,hv=(il[23].y+il[24].y)/2,su=(il[11].x+il[12].x)/2,sv=(il[11].y+il[12].y)/2;
+      const imgT=Math.hypot((su-hu)*aspect,sv-hv),wT=Math.hypot((wl[11].x+wl[12].x-wl[23].x-wl[24].x)/2,(wl[11].y+wl[12].y-wl[23].y-wl[24].y)/2);
+      const imgS=Math.abs(il[11].x-il[12].x)*aspect,wS=Math.abs(wl[11].x-wl[12].x);
+      if(imgT>.02&&wT>.1){
+        let d=wT*fy/imgT;if(imgS>.03&&wS>.15)d=(d+wS*fy/imgS)/2;
+        const x=(hu-.5)*aspect*d/fy;
+        if(!this.r0)this.r0={x,d};
+        this.root.x=Math.max(-4,Math.min(4,this.rootF[0].f(x-this.r0.x,s)));
+        this.root.z=Math.max(-4,Math.min(3,this.rootF[1].f(-(d-this.r0.d),s)));
+      }
+    }else if(!this.opt.root){this.root.x=this.root.z=0}
+    // zemine bas
+    let minY=Infinity;for(const j of [27,28,29,30,31,32])if(this.vis[j]>.5||this.legs<.5)minY=Math.min(minY,this.P[j].y);
+    const target=minY===Infinity?(this.floor??.95):-minY+.02;this.floor=this.floor==null?target:this.floor+(target-this.floor)*.15;
+    for(const q of this.P){q.y+=this.floor;q.x+=this.root.x;q.z+=this.root.z}
+    let qs=0;for(const j of [11,12,13,14,15,16,23,24,25,26,27,28])qs+=this.vis[j];this.quality=qs/12;
+    const out={P:this.P.map(q=>q.clone()),vis:this.vis,held:false,root:{x:this.root.x,z:this.root.z}};this.lastOut=out;
+    for(const q of this.P){q.x-=this.root.x;q.z-=this.root.z;q.y-=this.floor}
+    return out;
+  }
+  calibDone(){if(this.calib&&this.calib.t>1500){this.calib=null;this.r0=null;this.rootF.forEach(e=>e.reset());return true}return false}
+}
+
+// ================= BAĞLANTI (PeerJS: doğrudan, şifreli WebRTC) =================
+// ?yerel=1 ile aynı bilgisayardaki iki sekme arasında sunucusuz deneme modu
+const YEREL=new URLSearchParams(location.search).has("yerel");
+const ODA_HARF="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const odaKodu=()=>{let s="";const r=crypto.getRandomValues(new Uint8Array(6));for(const x of r)s+=ODA_HARF[x%ODA_HARF.length];return s};
+const PEER_ON="hy2-";
+function wrapConn(c){
+  const w={id:c.peer,open:!!c.open,send(o){if(c.open)try{c.send(o)}catch(e){}},close(){try{c.close()}catch(e){}},buffered(){return c.dataChannel?c.dataChannel.bufferedAmount:0}};
+  c.on("open",()=>{w.open=true;w.onopen&&w.onopen()});
+  c.on("data",d=>w.ondata&&w.ondata(d));
+  c.on("close",()=>{w.open=false;w.onclose&&w.onclose()});
+  c.on("error",()=>{w.open=false;w.onclose&&w.onclose()});
+  return w;
+}
+function localConn(bc,me,other){
+  const w={id:other,open:false,send(o){if(w.open)bc.postMessage({from:me,to:other,k:"data",d:o})},close(){bc.postMessage({from:me,to:other,k:"close"});w.open=false;w.onclose&&w.onclose()},buffered(){return 0},
+    _open(){w.open=true;w.onopen&&w.onopen()},_data(d){w.ondata&&w.ondata(d)},_close(){w.open=false;w.onclose&&w.onclose()}};
+  return w;
+}
+function hostRoom(code,{onConn,onReady,onError}){
+  if(YEREL){
+    const bc=new BroadcastChannel(PEER_ON+code),conns=new Map();
+    bc.onmessage=e=>{const m=e.data;if(m.to!=="host")return;let c=conns.get(m.from);
+      if(m.k==="open"&&!c){c=localConn(bc,"host",m.from);conns.set(m.from,c);onConn(c);bc.postMessage({from:"host",to:m.from,k:"open"});setTimeout(()=>c._open(),0)}
+      else if(c&&m.k==="data")c._data(m.d);else if(c&&m.k==="close"){c._close();conns.delete(m.from)}};
+    setTimeout(()=>onReady(code),30);return{destroy(){for(const c of conns.values())c.close();bc.close()}};
+  }
+  if(!window.Peer){onError({type:"no-lib",message:"Bağlantı kütüphanesi yüklenemedi (internet?)"});return{destroy(){}}}
+  const peer=new Peer(PEER_ON+code,{debug:1});
+  peer.on("open",()=>onReady(code));
+  peer.on("connection",c=>onConn(wrapConn(c)));
+  peer.on("error",e=>onError(e));
+  peer.on("disconnected",()=>{setTimeout(()=>{try{if(!peer.destroyed)peer.reconnect()}catch(e){}},1500)});
+  return{destroy(){peer.destroy()}};
+}
+function joinRoom(code,{onOpen,onError}){
+  if(YEREL){
+    const me="v"+Math.random().toString(36).slice(2,8),bc=new BroadcastChannel(PEER_ON+code),c=localConn(bc,me,"host");
+    bc.onmessage=e=>{const m=e.data;if(m.to!==me)return;if(m.k==="open")c._open();else if(m.k==="data")c._data(m.d);else if(m.k==="close")c._close()};
+    c.onopenHook=()=>{};setTimeout(()=>bc.postMessage({from:me,to:"host",k:"open"}),30);
+    onOpen(c);
+    const t=setTimeout(()=>{if(!c.open)onError({type:"peer-unavailable"})},2500);
+    return{conn:c,destroy(){clearTimeout(t);c.close();bc.close()}};
+  }
+  if(!window.Peer){onError({type:"no-lib"});return{destroy(){}}}
+  const peer=new Peer({debug:1});let w=null;
+  peer.on("open",()=>{const c=peer.connect(PEER_ON+code,{reliable:false,serialization:"json"});w=wrapConn(c);onOpen(w)});
+  peer.on("error",e=>onError(e));
+  return{get conn(){return w},destroy(){peer.destroy()}};
+}
+const hataMetni=e=>({"peer-unavailable":"Oda bulunamadı — kod doğru mu, yayın açık mı?","unavailable-id":"Bu oda kodu kullanımda","network":"İnternet bağlantısı yok ya da bağlantı sunucusuna ulaşılamıyor","browser-incompatible":"Bu tarayıcı desteklemiyor — Chrome ya da Edge kullan","no-lib":"Bağlantı kütüphanesi yüklenemedi — internetini kontrol et","server-error":"Bağlantı sunucusu yanıt vermiyor, biraz sonra tekrar dene"}[e&&e.type]||("Bağlantı hatası: "+((e&&(e.type||e.message))||"bilinmiyor")));
+
+// ================= YAYINCI =================
+{
+const $=id=>document.getElementById(id);
+const video=$("v"),cv=$("cv"),cx=cv.getContext("2d");
+const stage=createStage($("stage")),man=new Manken(stage.scene);man.setVisible(false);
+const T=new Takip();
+const MP="https://storage.googleapis.com/mediapipe-models/pose_landmarker/";
+const MODEL={lite:"pose_landmarker_lite",full:"pose_landmarker_full",heavy:"pose_landmarker_heavy"};
+const QHELP={lite:"En hızlısı; zayıf bilgisayarlar için.",full:"Hız ve doğruluk dengesi. Çoğu bilgisayar için en iyisi.",heavy:"En doğru takip, ama güçlü ekran kartı ister (~30 MB indirir)."};
+const SWAP=[[1,4],[2,5],[3,6],[7,8],[9,10],[11,12],[13,14],[15,16],[17,18],[19,20],[21,22],[23,24],[25,26],[27,28],[29,30],[31,32]];
+const MIRR=[...Array(33).keys()];for(const [a,b] of SWAP){MIRR[a]=b;MIRR[b]=a}
+const CONN2D=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32],[27,29],[28,30]];
+let vision=null,lm=null,qual="full",loading=false,last=-1,lastT=performance.now(),frames=0,fpsT=performance.now(),fps=0,ms=0,runs=0;
+let cur=null,lastIl=null,hidden=false,calibT=0,aspect=16/9;
+const Pm=mkPose(),Vm=new Float32Array(33);
+let toastT;const toast=t=>{const e=$("toast");e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,2600)};
+const say=t=>{$("msg").hidden=false;$("msg").innerHTML="<div>"+t+"</div>"};
+// ---- ayarlar ----
+const segOn=(id,a,v)=>{for(const b of $(id).children)b.classList.toggle("on",b.dataset[a]===v)};
+$("qualHelp").textContent=QHELP.full;
+$("qual").onclick=e=>{const b=e.target.closest("button");if(b)pickQual(b.dataset.q)};
+const setSm=()=>{T.opt.smooth=+$("smooth").value;$("smv").textContent=T.opt.smooth+"/10"};$("smooth").oninput=setSm;setSm();
+$("bones").onchange=e=>T.opt.bones=e.target.checked;
+$("rootOn").onchange=e=>{T.opt.root=e.target.checked;T.r0=null};
+$("trails").onchange=e=>man.setTrails(e.target.checked);
+$("camOn").onchange=e=>$("camBox").hidden=!e.target.checked||!video.srcObject;
+$("views").onclick=e=>{const b=e.target.closest("button");if(b){stage.view(b.dataset.v);segOn("views","v",b.dataset.v)}};
+$("calib").onclick=()=>{if(!lm){toast("Önce kamerayı başlat");return}calibT=performance.now()+3000;toast("3 saniye içinde T pozu ver")};
+try{$("myName").value=localStorage.getItem("hyAd")||""}catch(e){}
+$("pin").value=String(1000+crypto.getRandomValues(new Uint16Array(1))[0]%9000);
+$("go").onclick=start;
+// ---- model ----
+async function makeModel(q){
+  let err;
+  for(const url of [MP+MODEL[q]+"/float16/1/"+MODEL[q]+".task",MP+MODEL[q]+"/float16/latest/"+MODEL[q]+".task"])for(const delegate of ["GPU","CPU"]){
+    try{return await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:url,delegate},runningMode:"VIDEO",numPoses:1,minPoseDetectionConfidence:.6,minPosePresenceConfidence:.6,minTrackingConfidence:.6})}catch(e){err=e}
+  }
+  throw err;
+}
+async function pickQual(q){
+  if(loading)return;segOn("qual","q",q);$("qualHelp").textContent=QHELP[q];qual=q;
+  if(!vision)return;loading=true;toast(q==="heavy"?"En iyi model indiriliyor…":"Model yükleniyor…");
+  try{const m=await makeModel(q);const old=lm;lm=m;runs=0;ms=0;T.reset();try{old&&old.close()}catch(e){}toast("Takip modeli: "+{lite:"Hızlı",full:"Dengeli",heavy:"En iyi"}[q])}
+  catch(e){toast("Model yüklenemedi: "+e.message)}
+  loading=false;
+}
+async function start(){
+  if(!navigator.mediaDevices?.getUserMedia){say("Bu tarayıcı kameraya izin vermiyor. Chrome ya da Edge kullan.");return}
+  say("Kamera açılıyor… (izin isterse <b>İzin ver</b>’e bas)");
+  try{video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}},audio:false});await video.play()}
+  catch(e){say("Kameraya erişilemedi: "+e.name+"<br><span class='mut'>Adres çubuğundaki kamera simgesinden izin ver ve sayfayı yenile.</span>");return}
+  aspect=video.videoWidth/video.videoHeight;cv.width=480;cv.height=Math.round(480/aspect);$("camBox").hidden=!$("camOn").checked;
+  say("Yapay zekâ modeli yükleniyor… (ilk seferde biraz sürebilir)");
+  try{vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");loading=true;lm=await makeModel(qual);loading=false}
+  catch(e){say("Model yüklenemedi: "+e.message+"<br><span class='mut'>İnternet bağlantını kontrol et.</span>");return}
+  $("msg").hidden=true;$("bcStart").disabled=false;man.setVisible(true);
+}
+// ---- döngü (sekme arkadayken de yayın sürsün diye işçi zamanlayıcı) ----
+const tick=new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),33)"],{type:"text/javascript"})));
+tick.onmessage=()=>{if(document.hidden)step(false)};
+function loop(){step(true);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+function mirrorInto(P,vis){for(let j=0;j<33;j++){const s=P[MIRR[j]];Pm[j].set(-s.x,s.y,s.z);Vm[j]=vis[MIRR[j]]}}
+function step(draw){
+  const now=performance.now();
+  if(lm&&!loading&&video.readyState>=2&&video.currentTime!==last){
+    last=video.currentTime;const dt=Math.max(1,now-lastT);lastT=now;
+    const t0=performance.now();let res;try{res=lm.detectForVideo(video,now)}catch(e){res={}}
+    const m=performance.now()-t0;ms=ms?ms*.92+m*.08:m;runs++;
+    lastIl=res.landmarks&&res.landmarks[0]||null;
+    if(calibT&&now>=calibT&&!T.calib){T.startCalib();toast("Kıpırdama… ölçülüyor")}
+    cur=T.process(res,dt,aspect);
+    if(T.calibDone()){calibT=0;toast("Kalibrasyon tamam ✓")}
+    frames++;if(now-fpsT>500){fps=Math.round(frames*1000/(now-fpsT));frames=0;fpsT=now;hud()}
+    broadcast(now);
+    if(runs>90&&ms>45&&qual!=="lite"&&!loading){pickQual(qual==="heavy"?"full":"lite");toast("Bilgisayar zorlandı, daha hızlı modele geçildi")}
+  }
+  if(!draw)return;
+  if(cur){
+    if($("mirror").checked){mirrorInto(cur.P,cur.vis);man.update(Pm,Vm)}else man.update(cur.P,cur.vis);
+    man.setVisible(true);
+  }else if(lm)man.setVisible(false);
+  const rx=cur?($("mirror").checked?-cur.root.x:cur.root.x):0;
+  stage.render(cur?{x:rx,z:cur.root.z}:null);
+  if(!$("camBox").hidden&&video.readyState>=2)drawCam(now);
+}
+function drawCam(now){
+  const W=cv.width,H=cv.height;cx.save();cx.translate(W,0);cx.scale(-1,1);cx.drawImage(video,0,0,W,H);cx.restore();
+  if(lastIl){
+    cx.lineWidth=3;cx.lineCap="round";
+    for(const [a,b] of CONN2D){const A=lastIl[a],B=lastIl[b],v=Math.min(A.visibility??1,B.visibility??1);cx.strokeStyle=v>.6?"#38e1b0":v>.4?"#ffb347":"#ff5d7366";cx.beginPath();cx.moveTo((1-A.x)*W,A.y*H);cx.lineTo((1-B.x)*W,B.y*H);cx.stroke()}
+  }
+  if(calibT){const left=Math.ceil((calibT-now)/1000);cx.fillStyle="#000a";cx.fillRect(0,0,W,H);cx.fillStyle="#fff";cx.font="700 40px system-ui";cx.textAlign="center";cx.textBaseline="middle";cx.fillText(left>0?String(left):"Kıpırdama",W/2,H/2)}
+}
+function hud(){
+  const q=Math.round(T.quality*100);$("qv").textContent=cur?"%"+q:"—";$("qm").style.width=(cur?q:0)+"%";$("qm").style.background=q>70?"#38e1b0":q>45?"#ffb347":"#ff5d73";
+  if(!lm){return}
+  let w="";if(!cur)w='<span class="warn">Kadrajda kimse yok — kameranın önüne geç</span>';else if(T.legs<.5)w='<span class="warn">Bacakların görünmüyor; bacaklar tahmini çiziliyor</span>';else if(q<55)w='<span class="warn">Takip zayıf — biraz uzaklaş, ışığı artır</span>';
+  $("hud").innerHTML=`<b>${fps}</b> fps · model ${Math.round(ms)} ms · ${{lite:"Hızlı",full:"Dengeli",heavy:"En iyi"}[qual]}${room?` · <b>${[...viewers.values()].filter(v=>v.ok).length}</b> izleyici`:""}${w?"<br>"+w:""}`;
+}
+// ---- yayın ----
+let room=null,code=null,pin="",myName="",sendT=0,absentT=0,fails=[];
+const viewers=new Map();let vid=0;
+const REACTS=["👏","🔥","😂","❤️","😮","💪"];
+const clean=s=>String(s||"").replace(/[\u0000-\u001f<>]/g,"").trim().slice(0,20)||"İzleyici";
+function linkFor(c){
+  if(!/^https?:/.test(location.protocol))return null;
+  const base=location.href.split(/[?#]/)[0].replace(/[^/]*$/,"");return base+"izle.html?oda="+c+(YEREL?"&yerel=1":"");
+}
+$("bcStart").onclick=()=>{
+  myName=clean($("myName").value||"Yayıncı");try{localStorage.setItem("hyAd",$("myName").value)}catch(e){}
+  pin=$("pin").value.replace(/\D/g,"").slice(0,8);if(pin.length<4){toast("PIN en az 4 rakam olsun");return}
+  openRoom(0);
+};
+function openRoom(tries){
+  code=odaKodu();$("bcStart").disabled=true;toast("Oda açılıyor…");
+  room=hostRoom(code,{
+    onReady(){$("setup").hidden=true;$("onair").hidden=false;$("code").textContent=code;$("pinShow").textContent=pin;$("live").textContent="Canlı";$("live").classList.add("on");
+      const l=linkFor(code),box=$("linkBox");box.textContent="";
+      if(l){const a=document.createElement("a");a.href=l;a.target="_blank";a.rel="noopener";a.className="lnk";a.textContent=l;a.style.wordBreak="break-all";box.append(a)}
+      else{const p=document.createElement("p");p.className="mut";p.textContent="Sayfa bilgisayardan açıldığı için link yok. Arkadaşın izle.html'yi açıp oda kodunu ve PIN'i girebilir. Siteyi GitHub'a yükleyince burada link çıkar.";box.append(p)}
+      toast("Yayın açık — oda kodunu paylaş");hud()},
+    onError(e){if(e&&e.type==="unavailable-id"&&tries<3){room&&room.destroy();openRoom(tries+1);return}
+      if(!$("onair").hidden){toast(hataMetni(e));return}room&&room.destroy();room=null;$("bcStart").disabled=false;toast(hataMetni(e))},
+    onConn(c){
+      const now=performance.now();fails=fails.filter(t=>now-t<300000);
+      if(fails.length>=8){c.onopen=()=>{c.send({t:"no",m:"Çok fazla yanlış PIN denemesi, biraz sonra dene"});setTimeout(()=>c.close(),300)};return}
+      const v={id:++vid,conn:c,name:"?",ok:false,rtt:null};viewers.set(v.id,v);
+      c.ondata=d=>onMsg(v,d);c.onclose=()=>{const was=v.ok;viewers.delete(v.id);if(was)toast(v.name+" ayrıldı");renderList()};
+      setTimeout(()=>{if(!v.ok){c.close();viewers.delete(v.id)}},12000);
+    }
+  });
+}
+function onMsg(v,d){
+  if(!d||typeof d!=="object")return;const c=v.conn;
+  if(d.t==="auth"){
+    if(v.ok)return;
+    if(String(d.pin||"")===pin){
+      if([...viewers.values()].filter(x=>x.ok).length>=12){c.send({t:"no",m:"Oda dolu"});setTimeout(()=>c.close(),300);return}
+      v.ok=true;v.name=clean(d.name);c.send({t:"hi",name:myName});toast(v.name+" izlemeye başladı");renderList();
+    }else{fails.push(performance.now());c.send({t:"no",m:"PIN yanlış"});setTimeout(()=>c.close(),300)}
+    return;
+  }
+  if(!v.ok)return;
+  if(d.t==="ping"){c.send({t:"pong",c:d.c});if(typeof d.rtt==="number"){v.rtt=Math.round(d.rtt);renderList()}}
+  else if(d.t==="r"&&REACTS.includes(d.e)){showReact(d.e,v.name);for(const o of viewers.values())if(o.ok&&o!==v)o.conn.send({t:"r",e:d.e,n:v.name})}
+}
+function renderList(){
+  const ok=[...viewers.values()].filter(v=>v.ok),ul=$("vlist");$("vc").textContent=ok.length;ul.textContent="";
+  if(!ok.length){const li=document.createElement("li");li.className="mut";li.textContent="Henüz kimse yok";ul.append(li);return}
+  for(const v of ok){const li=document.createElement("li"),s=document.createElement("span");s.textContent=v.name+(v.rtt!=null?` · ${v.rtt} ms`:"");
+    const b=document.createElement("button");b.textContent="Çıkar";b.onclick=()=>{v.conn.send({t:"kick"});setTimeout(()=>v.conn.close(),200);viewers.delete(v.id);renderList();toast(v.name+" çıkarıldı")};li.append(s,b);ul.append(li)}
+}
+function showReact(e,n){const s=document.createElement("span");s.style.left=(10+Math.random()*75)+"%";s.textContent=e;const sm=document.createElement("small");sm.textContent=n;s.append(sm);$("react").append(s);setTimeout(()=>s.remove(),2700)}
+$("copyMsg").onclick=async()=>{const l=linkFor(code);const t=`Hareketlerimi canlı 3D izle!\n${l?l:"izle.html sayfasını aç"}\nOda kodu: ${code}\nPIN: ${pin}`;
+  try{await navigator.clipboard.writeText(t);toast("Davet mesajı kopyalandı")}catch(e){const ta=document.createElement("textarea");ta.value=t;document.body.append(ta);ta.select();let ok=false;try{ok=document.execCommand("copy")}catch(_){}ta.remove();toast(ok?"Davet mesajı kopyalandı":"Kopyalanamadı: "+code+" / "+pin)}};
+$("bcStop").onclick=stopRoom;
+function stopRoom(){for(const v of viewers.values())if(v.ok)v.conn.send({t:"end"});setTimeout(()=>{room&&room.destroy();room=null;viewers.clear();renderList()},250);
+  $("setup").hidden=false;$("onair").hidden=true;$("bcStart").disabled=false;$("live").textContent="Yayın kapalı";$("live").classList.remove("on");toast("Yayın bitti")}
+addEventListener("beforeunload",()=>{if(room){for(const v of viewers.values())if(v.ok)v.conn.send({t:"end"});room.destroy()}});
+function broadcast(now){
+  if(!room||now-sendT<32)return;sendT=now;
+  const ok=[...viewers.values()].filter(v=>v.ok&&v.conn.open);if(!ok.length)return;
+  let msg;
+  if(cur){const f=packFrame(cur.P,cur.vis);msg={t:"f",s:Math.round(now),p:f.p,v:f.v,l:T.legs<.5?0:1};absentT=0}
+  else{if(now-absentT<1000)return;absentT=now;msg={t:"s",on:0}}
+  for(const v of ok)if(v.conn.buffered()<65536)v.conn.send(msg);
+}
+}
+
+</script>
+</body>
+</html>
