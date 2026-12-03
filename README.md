@@ -8,8 +8,11 @@ Kameranla vücudunu takip eder, hareketlerini 3D mankende gösterir ve arkadaşl
 
 ## Güvenlik
 - Kamera görüntün hiçbir yere gitmez. Sadece 33 eklemin konumu paylaşılır.
-- Bağlantı iki bilgisayar arasında doğrudan ve şifreli kurulur (WebRTC). PeerJS'in ücretsiz sunucusu sadece iki tarafı tanıştırır, hareket verisini görmez.
-- İzlemek için oda kodu ve PIN gerekir. Çok sayıda yanlış PIN denemesi engellenir. Yayıncı istediği izleyiciyi çıkarabilir.
+- Bütün veri **AES-256-GCM ile uçtan uca şifrelenir** (WebCrypto). Tanıştırma ve aktarma sunucuları dahil aradaki hiç kimse okuyamaz ya da değiştiremez.
+- Anahtar, 256 bitlik rastgele bir sırla PIN'in birleşiminden PBKDF2-SHA256 (250 000 tur) ile türetilir. Sır davet linkinin `#` kısmında durur; tarayıcı bu kısmı hiçbir sunucuya göndermez. Link açıldıktan sonra sır adres çubuğundan silinir.
+- **PIN ağdan hiç geçmez.** Her bağlantıda rastgele bir soru sorulur; sadece anahtarı bilen doğru cevap verebilir, eski mesajlar tekrar kullanılamaz.
+- Her izleyiciyi tek tek onaylama, odayı kilitleme, izleyici çıkarma ve IP adresini gizleme (yalnızca aktarma sunucusu üzerinden bağlanma) seçenekleri var. Çok sayıda hatalı deneme engellenir.
+- Her yayın yeni bir anahtarla başlar; yayın bitince eski link işe yaramaz.
 
 ## Yayınlama (GitHub Pages, ücretsiz)
 1. github.com'da giriş yap. Sağ üstteki **+** → **New repository**. Adı `hareket-yayini` olsun, **Public** seç, **Create repository**'ye bas.
@@ -19,5 +22,5 @@ Kameranla vücudunu takip eder, hareketlerini 3D mankende gösterir ve arkadaşl
 
 ## Kullanım
 1. Siteyi aç, **Kamerayı başlat**'a bas. Kameradan 2–3 m uzaklaş ve bir kere **T-pozuyla kalibre et**.
-2. Adını yaz, **Yayını başlat**'a bas, ardından **Davet mesajını kopyala** ve arkadaşına gönder.
-3. Arkadaşın linki açar, PIN'i girer ve seni canlı izler. 👏 gibi tepki emojileri senin ekranına düşer.
+2. Adını yaz ve **Yayını başlat**'a bas. **Davet linkini** mesajla gönder, **PIN'i** başka bir yoldan (ör. sesli) söyle.
+3. Arkadaşın linki açar ve PIN'i girer. Sen onaylayınca seni canlı izlemeye başlar. 👏 gibi tepki emojileri senin ekranına düşer.

@@ -110,20 +110,37 @@ details summary{cursor:pointer}
       <div id="setup">
         <label class="mut" for="myName">Adın (izleyiciler görür)</label>
         <input type="text" id="myName" maxlength="20" placeholder="ör. Rüzgar">
-        <label class="mut" for="pin" style="display:block;margin-top:8px">PIN (izleyiciler girmek için ister)</label>
-        <input type="text" id="pin" maxlength="8" inputmode="numeric" autocomplete="off">
+        <label class="mut" for="pin" style="display:block;margin-top:8px">PIN (6–10 rakam; arkadaşına linkten ayrı söyle)</label>
+        <input type="text" id="pin" maxlength="10" inputmode="numeric" autocomplete="off">
+        <label class="ck"><input type="checkbox" id="approve" checked> Her izleyiciyi tek tek onaylayayım</label>
+        <label class="ck"><input type="checkbox" id="hideIp"> IP adresimi gizle (aktarma sunucusundan geçer, biraz daha yavaş)</label>
         <div class="row"><button class="pri" id="bcStart" disabled>Yayını başlat</button></div>
-        <p class="mut" style="margin-top:6px">Önce kamerayı başlat. Bağlantı doğrudan ve şifreli kurulur; PIN'i bilmeyen giremez.</p>
+        <p class="mut" style="margin-top:6px">Önce kamerayı başlat.</p>
       </div>
       <div id="onair" hidden>
         <p class="mut">Oda kodu</p>
         <div class="code" id="code">——</div>
         <p class="mut">PIN: <b id="pinShow"></b></p>
         <div id="linkBox"></div>
-        <div class="row"><button id="copyMsg">Davet mesajını kopyala</button><button id="bcStop">Yayını bitir</button></div>
+        <div class="row"><button id="copyLink">Davet linkini kopyala</button><button id="copyPin">PIN'i kopyala</button></div>
+        <p class="mut" style="margin-top:6px">Linki mesajla, PIN'i başka yoldan (ör. sesli) ilet. İkisi birlikte olmadan kimse izleyemez.</p>
+        <label class="ck"><input type="checkbox" id="lock"> Odayı kilitle (yeni kimse giremez)</label>
+        <div class="row"><button id="bcStop">Yayını bitir</button></div>
+        <h2 id="pendH" hidden>Onay bekleyenler</h2>
+        <ul class="list" id="plist"></ul>
         <h2>İzleyiciler <span class="mut" id="vc">0</span></h2>
         <ul class="list" id="vlist"><li class="mut">Henüz kimse yok</li></ul>
       </div>
+    </section>
+    <section>
+      <h2>🔒 Gizlilik</h2>
+      <ul class="mut" style="padding-left:18px;margin:0">
+        <li>Kamera görüntün hiçbir yere gitmez; sadece 33 eklemin konumu gider.</li>
+        <li>Veri <b>AES-256-GCM</b> ile uçtan uca şifrelenir. Aradaki sunucular dahil kimse okuyamaz ya da değiştiremez.</li>
+        <li>Anahtar linkin <b>#</b> kısmında durur; tarayıcı bu kısmı hiçbir sunucuya göndermez.</li>
+        <li>PIN ağdan hiç geçmez. Anahtar linkteki sırla PIN'in birleşiminden, 250 000 turlu PBKDF2 ile türetilir.</li>
+        <li>Her yayın yeni bir anahtarla başlar. Yayın bitince eski link işe yaramaz.</li>
+      </ul>
     </section>
     <details style="margin-top:14px"><summary class="mut">Daha iyi takip için ipuçları</summary>
       <ul class="mut" style="padding-left:18px;margin:6px 0 0">
@@ -340,12 +357,41 @@ class Takip{
   calibDone(){if(this.calib&&this.calib.t>1500){this.calib=null;this.r0=null;this.rootF.forEach(e=>e.reset());return true}return false}
 }
 
+// ================= UÇTAN UCA ŞİFRELEME (AES-256-GCM, WebCrypto) =================
+// Anahtar = PBKDF2-SHA256( 256 bit rastgele link anahtarı + PIN , tuz = oda kodu , 250 000 tur )
+// Link anahtarı adresin # kısmında durur: tarayıcı bu kısmı hiçbir sunucuya göndermez.
+// PIN ağdan hiç geçmez; doğru anahtarı türetebilen taraf zaten PIN'i biliyordur.
+const B64U={
+  enc(u8){let s="";for(let i=0;i<u8.length;i++)s+=String.fromCharCode(u8[i]);return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")},
+  dec(s){s=String(s).replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+};
+const _te=new TextEncoder(),_td=new TextDecoder();
+const yeniSir=()=>B64U.enc(crypto.getRandomValues(new Uint8Array(32)));
+const rastgele=n=>B64U.enc(crypto.getRandomValues(new Uint8Array(n)));
+async function anahtarTuret(sir,pin,oda){
+  if(!window.crypto||!crypto.subtle)throw new Error("Bu tarayıcı güvenli şifrelemeyi desteklemiyor (siteyi https ile aç)");
+  const ham=await crypto.subtle.importKey("raw",_te.encode(sir+":"+pin),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt:_te.encode("hareket-yayini/v2/"+oda),iterations:250000,hash:"SHA-256"},ham,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function muhurle(key,obj){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,_te.encode(JSON.stringify(obj))));
+  return{t:"e",i:B64U.enc(iv),c:B64U.enc(ct)};
+}
+async function ac(key,m){
+  if(!m||m.t!=="e"||typeof m.i!=="string"||typeof m.c!=="string"||m.i.length>24||m.c.length>6000)return null;
+  try{const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:B64U.dec(m.i)},key,B64U.dec(m.c));return JSON.parse(_td.decode(pt))}catch(e){return null}
+}
+
 // ================= BAĞLANTI (PeerJS: doğrudan, şifreli WebRTC) =================
 // ?yerel=1 ile aynı bilgisayardaki iki sekme arasında sunucusuz deneme modu
 const YEREL=new URLSearchParams(location.search).has("yerel");
 const ODA_HARF="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const odaKodu=()=>{let s="";const r=crypto.getRandomValues(new Uint8Array(6));for(const x of r)s+=ODA_HARF[x%ODA_HARF.length];return s};
-const PEER_ON="hy2-";
+const PEER_ON="hy3-";
+// IP gizleme açıkken bağlantı yalnızca aktarma sunucusundan geçer: karşı taraf gerçek IP'ni görmez
+const ICE=[{urls:"stun:stun.l.google.com:19302"},{urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}];
+const peerAyar=gizle=>({debug:1,config:{iceServers:ICE,iceTransportPolicy:gizle?"relay":"all"}});
 function wrapConn(c){
   const w={id:c.peer,open:!!c.open,send(o){if(c.open)try{c.send(o)}catch(e){}},close(){try{c.close()}catch(e){}},buffered(){return c.dataChannel?c.dataChannel.bufferedAmount:0},pc(){return c.peerConnection}};
   c.on("open",()=>{w.open=true;w.onopen&&w.onopen()});
@@ -359,7 +405,7 @@ function localConn(bc,me,other){
     _open(){w.open=true;w.onopen&&w.onopen()},_data(d){w.ondata&&w.ondata(d)},_close(){w.open=false;w.onclose&&w.onclose()}};
   return w;
 }
-function hostRoom(code,{onConn,onReady,onError}){
+function hostRoom(code,{onConn,onReady,onError,hideIp}){
   if(YEREL){
     const bc=new BroadcastChannel(PEER_ON+code),conns=new Map();
     bc.onmessage=e=>{const m=e.data;if(m.to!=="host")return;let c=conns.get(m.from);
@@ -368,14 +414,14 @@ function hostRoom(code,{onConn,onReady,onError}){
     setTimeout(()=>onReady(code),30);return{destroy(){for(const c of conns.values())c.close();bc.close()}};
   }
   if(!window.Peer){onError({type:"no-lib",message:"Bağlantı kütüphanesi yüklenemedi (internet?)"});return{destroy(){}}}
-  const peer=new Peer(PEER_ON+code,{debug:1});
+  const peer=new Peer(PEER_ON+code,peerAyar(hideIp));
   peer.on("open",()=>onReady(code));
   peer.on("connection",c=>onConn(wrapConn(c)));
   peer.on("error",e=>onError(e));
   peer.on("disconnected",()=>{setTimeout(()=>{try{if(!peer.destroyed)peer.reconnect()}catch(e){}},1500)});
   return{destroy(){peer.destroy()}};
 }
-function joinRoom(code,{onOpen,onError}){
+function joinRoom(code,{onOpen,onError,hideIp}){
   if(YEREL){
     const me="v"+Math.random().toString(36).slice(2,8),bc=new BroadcastChannel(PEER_ON+code),c=localConn(bc,me,"host");
     bc.onmessage=e=>{const m=e.data;if(m.to!==me)return;if(m.k==="open")c._open();else if(m.k==="data")c._data(m.d);else if(m.k==="close")c._close()};
@@ -385,7 +431,7 @@ function joinRoom(code,{onOpen,onError}){
     return{conn:c,destroy(){clearTimeout(t);c.close();bc.close()}};
   }
   if(!window.Peer){onError({type:"no-lib"});return{destroy(){}}}
-  const peer=new Peer({debug:1});let w=null;
+  const peer=new Peer(peerAyar(hideIp));let w=null;
   peer.on("open",()=>{const c=peer.connect(PEER_ON+code,{reliable:false,serialization:"json"});w=wrapConn(c);onOpen(w)});
   peer.on("error",e=>onError(e));
   return{get conn(){return w},destroy(){peer.destroy()}};
@@ -505,73 +551,98 @@ function hud(){
   let w="";if(!cur)w='<span class="warn">Kadrajda kimse yok — kameranın önüne geç</span>';else if(T.legs<.5)w='<span class="warn">Bacakların görünmüyor; bacaklar tahmini çiziliyor</span>';else if(q<55)w='<span class="warn">Takip zayıf — biraz uzaklaş, ışığı artır</span>';
   $("hud").innerHTML=`<b>${fps}</b> fps · model ${Math.round(ms)} ms · ${{lite:"Hızlı",full:"Dengeli",heavy:"En iyi"}[qual]}${room?` · <b>${[...viewers.values()].filter(v=>v.ok).length}</b> izleyici`:""}${w?"<br>"+w:""}`;
 }
-// ---- yayın ----
-let room=null,code=null,pin="",myName="",sendT=0,absentT=0,fails=[];
+// ---- yayın (uçtan uca şifreli) ----
+let room=null,code=null,pin="",sir="",key=null,myName="",sendT=0,absentT=0,fails=[],sending=false;
 const viewers=new Map();let vid=0;
 const REACTS=["👏","🔥","😂","❤️","😮","💪"];
 const clean=s=>String(s||"").replace(/[\u0000-\u001f<>]/g,"").trim().slice(0,20)||"İzleyici";
+const authed=()=>[...viewers.values()].filter(v=>v.ok);
 function linkFor(c){
-  if(!/^https?:/.test(location.protocol))return null;
-  const base=location.href.split(/[?#]/)[0].replace(/[^/]*$/,"");return base+"izle.html?oda="+c+(YEREL?"&yerel=1":"");
+  const base=/^https?:/.test(location.protocol)?location.href.split(/[?#]/)[0].replace(/[^/]*$/,""):"izle.html";
+  return (base.endsWith("izle.html")?base:base+"izle.html")+"?oda="+c+(YEREL?"&yerel=1":"")+"#k="+sir;
 }
-$("bcStart").onclick=()=>{
+$("pin").value=String(crypto.getRandomValues(new Uint32Array(1))[0]%900000+100000);
+$("bcStart").onclick=async()=>{
   myName=clean($("myName").value||"Yayıncı");try{localStorage.setItem("hyAd",$("myName").value)}catch(e){}
-  pin=$("pin").value.replace(/\D/g,"").slice(0,8);if(pin.length<4){toast("PIN en az 4 rakam olsun");return}
+  pin=$("pin").value.replace(/\D/g,"").slice(0,10);if(pin.length<6){toast("PIN en az 6 rakam olsun");return}
+  $("bcStart").disabled=true;toast("Şifreleme anahtarı hazırlanıyor…");
+  code=odaKodu();sir=yeniSir();
+  try{key=await anahtarTuret(sir,pin,code)}catch(e){toast(e.message);$("bcStart").disabled=false;return}
   openRoom(0);
 };
 function openRoom(tries){
-  code=odaKodu();$("bcStart").disabled=true;toast("Oda açılıyor…");
-  room=hostRoom(code,{
-    onReady(){$("setup").hidden=true;$("onair").hidden=false;$("code").textContent=code;$("pinShow").textContent=pin;$("live").textContent="Canlı";$("live").classList.add("on");
-      const l=linkFor(code),box=$("linkBox");box.textContent="";
-      if(l){const a=document.createElement("a");a.href=l;a.target="_blank";a.rel="noopener";a.className="lnk";a.textContent=l;a.style.wordBreak="break-all";box.append(a)}
-      else{const p=document.createElement("p");p.className="mut";p.textContent="Sayfa bilgisayardan açıldığı için link yok. Arkadaşın izle.html'yi açıp oda kodunu ve PIN'i girebilir. Siteyi GitHub'a yükleyince burada link çıkar.";box.append(p)}
-      toast("Yayın açık — oda kodunu paylaş");hud()},
-    onError(e){if(e&&e.type==="unavailable-id"&&tries<3){room&&room.destroy();openRoom(tries+1);return}
+  room=hostRoom(code,{hideIp:$("hideIp").checked,
+    onReady(){$("setup").hidden=true;$("onair").hidden=false;$("code").textContent=code;$("pinShow").textContent=pin;$("live").textContent="Canlı · şifreli";$("live").classList.add("on");
+      const box=$("linkBox");box.textContent="";const p=document.createElement("p");p.className="mut";
+      p.textContent=/^https?:/.test(location.protocol)?"Davet linki hazır (gizli anahtar içerir, herkese açık yerde paylaşma).":"Sayfa bilgisayardan açıldı; arkadaşın izle.html'yi açıp linki yapıştırabilir. Siteden açarsan tıklanabilir link olur.";box.append(p);
+      toast("Yayın açık — linki ve PIN'i ayrı ayrı paylaş");hud()},
+    async onError(e){if(e&&e.type==="unavailable-id"&&tries<3){room&&room.destroy();code=odaKodu();key=await anahtarTuret(sir,pin,code);openRoom(tries+1);return}
       if(!$("onair").hidden){toast(hataMetni(e));return}room&&room.destroy();room=null;$("bcStart").disabled=false;toast(hataMetni(e))},
     onConn(c){
       const now=performance.now();fails=fails.filter(t=>now-t<300000);
-      if(fails.length>=8){c.onopen=()=>{c.send({t:"no",m:"Çok fazla yanlış PIN denemesi, biraz sonra dene"});setTimeout(()=>c.close(),300)};return}
-      const v={id:++vid,conn:c,name:"?",ok:false,rtt:null};viewers.set(v.id,v);
-      c.ondata=d=>onMsg(v,d);c.onclose=()=>{const was=v.ok;viewers.delete(v.id);if(was)toast(v.name+" ayrıldı");renderList()};
-      setTimeout(()=>{if(!v.ok){c.close();viewers.delete(v.id)}},12000);
+      const v={id:++vid,conn:c,name:"?",ok:false,pending:false,rtt:null,nonce:rastgele(16)};
+      const deny=m=>{c.send({t:"no",m});setTimeout(()=>c.close(),300)};
+      c.onopen=()=>{
+        if($("lock").checked)return deny("Oda kilitli");
+        if(fails.length>=6)return deny("Çok fazla hatalı deneme. Birkaç dakika sonra tekrar dene.");
+        viewers.set(v.id,v);c.send({t:"c",n:v.nonce});
+      };
+      c.ondata=d=>onMsg(v,d);
+      c.onclose=()=>{const was=v.ok;viewers.delete(v.id);if(was)toast(v.name+" ayrıldı");renderList()};
+      if(c.open)c.onopen();
+      setTimeout(()=>{if(!v.ok&&!v.pending){c.close();viewers.delete(v.id)}},15000);
     }
   });
 }
-function onMsg(v,d){
-  if(!d||typeof d!=="object")return;const c=v.conn;
-  if(d.t==="auth"){
-    if(v.ok)return;
-    if(String(d.pin||"")===pin){
-      if([...viewers.values()].filter(x=>x.ok).length>=12){c.send({t:"no",m:"Oda dolu"});setTimeout(()=>c.close(),300);return}
-      v.ok=true;v.name=clean(d.name);c.send({t:"hi",name:myName});toast(v.name+" izlemeye başladı");renderList();
-    }else{fails.push(performance.now());c.send({t:"no",m:"PIN yanlış"});setTimeout(()=>c.close(),300)}
+async function onMsg(v,raw){
+  const c=v.conn;
+  const d=await ac(key,raw);
+  if(!d){ // anahtarla açılmayan her şey reddedilir
+    if(!v.ok&&raw&&raw.t==="e"){fails.push(performance.now());c.send({t:"no",m:"Link ya da PIN yanlış"});setTimeout(()=>c.close(),300);viewers.delete(v.id)}
     return;
   }
+  if(d.t==="auth"){
+    if(v.ok||v.pending||d.n!==v.nonce)return;   // eski/kopya giriş mesajı geçmez
+    v.name=clean(d.name);
+    if(authed().length>=12){c.send(await muhurle(key,{t:"no",m:"Oda dolu"}));setTimeout(()=>c.close(),300);return}
+    if($("approve").checked){v.pending=true;c.send(await muhurle(key,{t:"wait"}));renderList();toast(v.name+" katılmak istiyor — onayla");tone();return}
+    admit(v);return;
+  }
   if(!v.ok)return;
-  if(d.t==="ping"){c.send({t:"pong",c:d.c});if(typeof d.rtt==="number"){v.rtt=Math.round(d.rtt);renderList()}}
-  else if(d.t==="r"&&REACTS.includes(d.e)){showReact(d.e,v.name);for(const o of viewers.values())if(o.ok&&o!==v)o.conn.send({t:"r",e:d.e,n:v.name})}
+  if(d.t==="ping"){c.send(await muhurle(key,{t:"pong",c:d.c}));if(typeof d.rtt==="number"){v.rtt=Math.round(d.rtt);renderList()}}
+  else if(d.t==="r"&&REACTS.includes(d.e)){showReact(d.e,v.name);const m=await muhurle(key,{t:"r",e:d.e,n:v.name});for(const o of authed())if(o!==v)o.conn.send(m)}
 }
+function tone(){try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+.15)}catch(e){}}
+async function admit(v){v.pending=false;v.ok=true;v.conn.send(await muhurle(key,{t:"hi",name:myName}));toast(v.name+" izlemeye başladı");renderList()}
+async function reject(v){v.conn.send(await muhurle(key,{t:"no",m:"Yayıncı katılma isteğini reddetti"}));setTimeout(()=>v.conn.close(),300);viewers.delete(v.id);renderList()}
 function renderList(){
-  const ok=[...viewers.values()].filter(v=>v.ok),ul=$("vlist");$("vc").textContent=ok.length;ul.textContent="";
+  const ok=authed(),pend=[...viewers.values()].filter(v=>v.pending),ul=$("vlist"),pl=$("plist");
+  $("vc").textContent=ok.length;ul.textContent="";pl.textContent="";$("pendH").hidden=!pend.length;
+  for(const v of pend){const li=document.createElement("li"),s=document.createElement("span");s.textContent=v.name;
+    const a=document.createElement("button");a.textContent="Kabul";a.className="pri";a.onclick=()=>admit(v);
+    const r=document.createElement("button");r.textContent="Reddet";r.onclick=()=>reject(v);
+    const w=document.createElement("span");w.style.display="flex";w.style.gap="6px";w.append(a,r);li.append(s,w);pl.append(li)}
   if(!ok.length){const li=document.createElement("li");li.className="mut";li.textContent="Henüz kimse yok";ul.append(li);return}
   for(const v of ok){const li=document.createElement("li"),s=document.createElement("span");s.textContent=v.name+(v.rtt!=null?` · ${v.rtt} ms`:"");
-    const b=document.createElement("button");b.textContent="Çıkar";b.onclick=()=>{v.conn.send({t:"kick"});setTimeout(()=>v.conn.close(),200);viewers.delete(v.id);renderList();toast(v.name+" çıkarıldı")};li.append(s,b);ul.append(li)}
+    const b=document.createElement("button");b.textContent="Çıkar";b.onclick=async()=>{v.conn.send(await muhurle(key,{t:"kick"}));setTimeout(()=>v.conn.close(),200);viewers.delete(v.id);renderList();toast(v.name+" çıkarıldı")};li.append(s,b);ul.append(li)}
 }
 function showReact(e,n){const s=document.createElement("span");s.style.left=(10+Math.random()*75)+"%";s.textContent=e;const sm=document.createElement("small");sm.textContent=n;s.append(sm);$("react").append(s);setTimeout(()=>s.remove(),2700)}
-$("copyMsg").onclick=async()=>{const l=linkFor(code);const t=`Hareketlerimi canlı 3D izle!\n${l?l:"izle.html sayfasını aç"}\nOda kodu: ${code}\nPIN: ${pin}`;
-  try{await navigator.clipboard.writeText(t);toast("Davet mesajı kopyalandı")}catch(e){const ta=document.createElement("textarea");ta.value=t;document.body.append(ta);ta.select();let ok=false;try{ok=document.execCommand("copy")}catch(_){}ta.remove();toast(ok?"Davet mesajı kopyalandı":"Kopyalanamadı: "+code+" / "+pin)}};
+async function copy(t,ok){try{await navigator.clipboard.writeText(t);toast(ok)}catch(e){const ta=document.createElement("textarea");ta.value=t;document.body.append(ta);ta.select();let r=false;try{r=document.execCommand("copy")}catch(_){}ta.remove();toast(r?ok:"Kopyalanamadı")}}
+$("copyLink").onclick=()=>copy(`Hareketlerimi canlı 3D izle (PIN'i ayrıca söyleyeceğim):\n${linkFor(code)}`,"Davet linki kopyalandı");
+$("copyPin").onclick=()=>copy(pin,"PIN kopyalandı");
 $("bcStop").onclick=stopRoom;
-function stopRoom(){for(const v of viewers.values())if(v.ok)v.conn.send({t:"end"});setTimeout(()=>{room&&room.destroy();room=null;viewers.clear();renderList()},250);
-  $("setup").hidden=false;$("onair").hidden=true;$("bcStart").disabled=false;$("live").textContent="Yayın kapalı";$("live").classList.remove("on");toast("Yayın bitti")}
-addEventListener("beforeunload",()=>{if(room){for(const v of viewers.values())if(v.ok)v.conn.send({t:"end"});room.destroy()}});
-function broadcast(now){
-  if(!room||now-sendT<38)return;sendT=now;
-  const ok=[...viewers.values()].filter(v=>v.ok&&v.conn.open);if(!ok.length)return;
+async function stopRoom(){const m=key?await muhurle(key,{t:"end"}):null;for(const v of authed())v.conn.send(m);
+  setTimeout(()=>{room&&room.destroy();room=null;key=null;sir="";viewers.clear();renderList()},250);
+  $("setup").hidden=false;$("onair").hidden=true;$("bcStart").disabled=false;$("live").textContent="Yayın kapalı";$("live").classList.remove("on");$("lock").checked=false;toast("Yayın bitti, anahtar silindi")}
+addEventListener("beforeunload",()=>{if(room)room.destroy()});
+async function broadcast(now){
+  if(!room||!key||sending||now-sendT<38)return;
+  const ok=authed().filter(v=>v.conn.open);if(!ok.length)return;
   let msg;
   if(cur){const f=packFrame(cur.P,cur.vis);msg={t:"f",s:Math.round(now),b:f.b,v:f.v};absentT=0}
   else{if(now-absentT<1000)return;absentT=now;msg={t:"s",on:0}}
-  for(const v of ok)if(v.conn.buffered()<65536)v.conn.send(msg);
+  sendT=now;sending=true;
+  try{const m=await muhurle(key,msg);for(const v of ok)if(v.conn.buffered()<65536)v.conn.send(m)}finally{sending=false}
 }
 }
 
