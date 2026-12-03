@@ -167,6 +167,8 @@ function createStage(box){
       const pos={on:[0,1.45,4.4],yan:[4.4,1.45,0],ust:[0,6.5,.6],arka:[0,1.6,-4.4],takip:[0,1.6,4]}[name]||[0,1.45,4.4];
       cam.position.set(c.x+pos[0],pos[1],c.z+pos[2]);ctl.target.copy(t);ctl.update();
     },
+    light:false,
+    setLight(on){st.light=on;renderer.setPixelRatio(on?1:Math.min(2,window.devicePixelRatio||1));sun.castShadow=!on;renderer.shadowMap.autoUpdate=!on;renderer.shadowMap.needsUpdate=true;st.resize()},
     render(root){
       if(root){if(st.follow){const dx=root.x-st.lastRoot.x,dz=root.z-st.lastRoot.z;cam.position.x+=dx;cam.position.z+=dz;ctl.target.x+=dx;ctl.target.z+=dz}
         st.lastRoot.set(root.x,0,root.z);ring.position.x=root.x;ring.position.z=root.z;sun.position.set(root.x+2.5,5.5,root.z+3.5);sun.target.position.set(root.x,0,root.z)}
@@ -237,8 +239,13 @@ class Manken{
   }
 }
 // iletim formatı: 33 eklem × (x,y,z) milimetre tamsayı + görünürlük basamakları (0-9)
-const packFrame=(P,vis)=>{const p=new Array(99);for(let j=0;j<33;j++){p[j*3]=Math.round(P[j].x*1000);p[j*3+1]=Math.round(P[j].y*1000);p[j*3+2]=Math.round(P[j].z*1000)}let v="";for(let j=0;j<33;j++)v+=Math.max(0,Math.min(9,Math.round(vis[j]*9)));return{p,v}};
-const unpackInto=(f,P,vis)=>{for(let j=0;j<33;j++){P[j].set(f.p[j*3]/1000,f.p[j*3+1]/1000,f.p[j*3+2]/1000);vis[j]=(+f.v[j]||0)/9}};
+// iletim: 33 eklem × (x,y,z) mm → Int16 → base64 (≈264 karakter) + görünürlük basamakları
+const _cl=v=>Math.max(-32767,Math.min(32767,Math.round(v*1000)));
+const packFrame=(P,vis)=>{const a=new Int16Array(99);for(let j=0;j<33;j++){a[j*3]=_cl(P[j].x);a[j*3+1]=_cl(P[j].y);a[j*3+2]=_cl(P[j].z)}
+  const u=new Uint8Array(a.buffer);let s="";for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);
+  let v="";for(let j=0;j<33;j++)v+=Math.max(0,Math.min(9,Math.round(vis[j]*9)));return{b:btoa(s),v}};
+const decodeFrame=b=>{const s=atob(b);if(s.length!==198)return null;const u=new Uint8Array(198);for(let i=0;i<198;i++)u[i]=s.charCodeAt(i);return new Int16Array(u.buffer)};
+const unpackInto=(f,P,vis)=>{const a=f.a;for(let j=0;j<33;j++){P[j].set(a[j*3]/1000,a[j*3+1]/1000,a[j*3+2]/1000);vis[j]=(+f.v[j]||0)/9}};
 const mkPose=()=>[...Array(33)].map(()=>new V3());
 
 // ================= GELİŞMİŞ VÜCUT TAKİBİ =================
@@ -330,7 +337,7 @@ const ODA_HARF="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const odaKodu=()=>{let s="";const r=crypto.getRandomValues(new Uint8Array(6));for(const x of r)s+=ODA_HARF[x%ODA_HARF.length];return s};
 const PEER_ON="hy2-";
 function wrapConn(c){
-  const w={id:c.peer,open:!!c.open,send(o){if(c.open)try{c.send(o)}catch(e){}},close(){try{c.close()}catch(e){}},buffered(){return c.dataChannel?c.dataChannel.bufferedAmount:0}};
+  const w={id:c.peer,open:!!c.open,send(o){if(c.open)try{c.send(o)}catch(e){}},close(){try{c.close()}catch(e){}},buffered(){return c.dataChannel?c.dataChannel.bufferedAmount:0},pc(){return c.peerConnection}};
   c.on("open",()=>{w.open=true;w.onopen&&w.onopen()});
   c.on("data",d=>w.ondata&&w.ondata(d));
   c.on("close",()=>{w.open=false;w.onclose&&w.onclose()});
@@ -375,6 +382,17 @@ function joinRoom(code,{onOpen,onError}){
 }
 const hataMetni=e=>({"peer-unavailable":"Oda bulunamadı — kod doğru mu, yayın açık mı?","unavailable-id":"Bu oda kodu kullanımda","network":"İnternet bağlantısı yok ya da bağlantı sunucusuna ulaşılamıyor","browser-incompatible":"Bu tarayıcı desteklemiyor — Chrome ya da Edge kullan","no-lib":"Bağlantı kütüphanesi yüklenemedi — internetini kontrol et","server-error":"Bağlantı sunucusu yanıt vermiyor, biraz sonra tekrar dene"}[e&&e.type]||("Bağlantı hatası: "+((e&&(e.type||e.message))||"bilinmiyor")));
 
+// doğrudan mı, aktarma sunucusu üzerinden mi?
+async function baglantiTuru(conn){
+  const pc=conn&&conn.pc&&conn.pc();if(!pc||!pc.getStats)return YEREL?"yerel":null;
+  try{const st=await pc.getStats();let pair=null,loc={};
+    st.forEach(r=>{if(r.type==="transport"&&r.selectedCandidatePairId)pair=st.get(r.selectedCandidatePairId)});
+    if(!pair)st.forEach(r=>{if(r.type==="candidate-pair"&&r.state==="succeeded"&&(r.nominated||r.selected))pair=r});
+    if(!pair)return null;loc=st.get(pair.localCandidateId)||{};const rem=st.get(pair.remoteCandidateId)||{};
+    return (loc.candidateType==="relay"||rem.candidateType==="relay")?"aktarma":"dogrudan";
+  }catch(e){return null}
+}
+
 // ================= YAYINCI =================
 {
 const $=id=>document.getElementById(id);
@@ -388,7 +406,7 @@ const SWAP=[[1,4],[2,5],[3,6],[7,8],[9,10],[11,12],[13,14],[15,16],[17,18],[19,2
 const MIRR=[...Array(33).keys()];for(const [a,b] of SWAP){MIRR[a]=b;MIRR[b]=a}
 const CONN2D=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32],[27,29],[28,30]];
 let vision=null,lm=null,qual="full",loading=false,last=-1,lastT=performance.now(),frames=0,fpsT=performance.now(),fps=0,ms=0,runs=0;
-let cur=null,lastIl=null,hidden=false,calibT=0,aspect=16/9;
+let rf=0,rfT=performance.now(),cur=null,lastIl=null,hidden=false,calibT=0,aspect=16/9;
 const Pm=mkPose(),Vm=new Float32Array(33);
 let toastT;const toast=t=>{const e=$("toast");e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,2600)};
 const say=t=>{$("msg").hidden=false;$("msg").innerHTML="<div>"+t+"</div>"};
@@ -459,6 +477,7 @@ function step(draw){
   }else if(lm)man.setVisible(false);
   const rx=cur?($("mirror").checked?-cur.root.x:cur.root.x):0;
   stage.render(cur?{x:rx,z:cur.root.z}:null);
+  rf++;if(now-rfT>3000){const r=rf*1000/(now-rfT);rf=0;rfT=now;if(r<30&&!stage.light&&lm){stage.setLight(true);toast("Bilgisayarı yormamak için 3D hafif moda alındı")}}
   if(!$("camBox").hidden&&video.readyState>=2)drawCam(now);
 }
 function drawCam(now){
@@ -536,10 +555,10 @@ function stopRoom(){for(const v of viewers.values())if(v.ok)v.conn.send({t:"end"
   $("setup").hidden=false;$("onair").hidden=true;$("bcStart").disabled=false;$("live").textContent="Yayın kapalı";$("live").classList.remove("on");toast("Yayın bitti")}
 addEventListener("beforeunload",()=>{if(room){for(const v of viewers.values())if(v.ok)v.conn.send({t:"end"});room.destroy()}});
 function broadcast(now){
-  if(!room||now-sendT<32)return;sendT=now;
+  if(!room||now-sendT<38)return;sendT=now;
   const ok=[...viewers.values()].filter(v=>v.ok&&v.conn.open);if(!ok.length)return;
   let msg;
-  if(cur){const f=packFrame(cur.P,cur.vis);msg={t:"f",s:Math.round(now),p:f.p,v:f.v,l:T.legs<.5?0:1};absentT=0}
+  if(cur){const f=packFrame(cur.P,cur.vis);msg={t:"f",s:Math.round(now),b:f.b,v:f.v};absentT=0}
   else{if(now-absentT<1000)return;absentT=now;msg={t:"s",on:0}}
   for(const v of ok)if(v.conn.buffered()<65536)v.conn.send(msg);
 }

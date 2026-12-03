@@ -81,7 +81,7 @@ details summary{cursor:pointer}
 <main style="grid-template-columns:1fr">
   <div class="stage" id="stage" style="height:calc(100vh - 100px)">
     <div class="hud" id="hud">Bağlanmayı bekliyor</div>
-    <div class="views" id="views"><button data-v="on">Ön</button><button data-v="yan">Yan</button><button data-v="ust">Üst</button><button data-v="arka">Arka</button><button data-v="takip">Takip et</button><button id="mir">Ayna</button><button id="trl">İz</button><button id="fs">Tam ekran</button></div>
+    <div class="views" id="views"><button data-v="on">Ön</button><button data-v="yan">Yan</button><button data-v="ust">Üst</button><button data-v="arka">Arka</button><button data-v="takip">Takip et</button><button id="mir">Ayna</button><button id="trl">İz</button><button id="lite">Hafif mod</button><button id="fs">Tam ekran</button></div>
     <div class="reacts" id="reacts" hidden><button>👏</button><button>🔥</button><button>😂</button><button>❤️</button><button>😮</button><button>💪</button></div>
     <div class="react" id="react"></div>
     <div class="toast" id="toast" hidden></div>
@@ -128,6 +128,8 @@ function createStage(box){
       const pos={on:[0,1.45,4.4],yan:[4.4,1.45,0],ust:[0,6.5,.6],arka:[0,1.6,-4.4],takip:[0,1.6,4]}[name]||[0,1.45,4.4];
       cam.position.set(c.x+pos[0],pos[1],c.z+pos[2]);ctl.target.copy(t);ctl.update();
     },
+    light:false,
+    setLight(on){st.light=on;renderer.setPixelRatio(on?1:Math.min(2,window.devicePixelRatio||1));sun.castShadow=!on;renderer.shadowMap.autoUpdate=!on;renderer.shadowMap.needsUpdate=true;st.resize()},
     render(root){
       if(root){if(st.follow){const dx=root.x-st.lastRoot.x,dz=root.z-st.lastRoot.z;cam.position.x+=dx;cam.position.z+=dz;ctl.target.x+=dx;ctl.target.z+=dz}
         st.lastRoot.set(root.x,0,root.z);ring.position.x=root.x;ring.position.z=root.z;sun.position.set(root.x+2.5,5.5,root.z+3.5);sun.target.position.set(root.x,0,root.z)}
@@ -198,8 +200,13 @@ class Manken{
   }
 }
 // iletim formatı: 33 eklem × (x,y,z) milimetre tamsayı + görünürlük basamakları (0-9)
-const packFrame=(P,vis)=>{const p=new Array(99);for(let j=0;j<33;j++){p[j*3]=Math.round(P[j].x*1000);p[j*3+1]=Math.round(P[j].y*1000);p[j*3+2]=Math.round(P[j].z*1000)}let v="";for(let j=0;j<33;j++)v+=Math.max(0,Math.min(9,Math.round(vis[j]*9)));return{p,v}};
-const unpackInto=(f,P,vis)=>{for(let j=0;j<33;j++){P[j].set(f.p[j*3]/1000,f.p[j*3+1]/1000,f.p[j*3+2]/1000);vis[j]=(+f.v[j]||0)/9}};
+// iletim: 33 eklem × (x,y,z) mm → Int16 → base64 (≈264 karakter) + görünürlük basamakları
+const _cl=v=>Math.max(-32767,Math.min(32767,Math.round(v*1000)));
+const packFrame=(P,vis)=>{const a=new Int16Array(99);for(let j=0;j<33;j++){a[j*3]=_cl(P[j].x);a[j*3+1]=_cl(P[j].y);a[j*3+2]=_cl(P[j].z)}
+  const u=new Uint8Array(a.buffer);let s="";for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);
+  let v="";for(let j=0;j<33;j++)v+=Math.max(0,Math.min(9,Math.round(vis[j]*9)));return{b:btoa(s),v}};
+const decodeFrame=b=>{const s=atob(b);if(s.length!==198)return null;const u=new Uint8Array(198);for(let i=0;i<198;i++)u[i]=s.charCodeAt(i);return new Int16Array(u.buffer)};
+const unpackInto=(f,P,vis)=>{const a=f.a;for(let j=0;j<33;j++){P[j].set(a[j*3]/1000,a[j*3+1]/1000,a[j*3+2]/1000);vis[j]=(+f.v[j]||0)/9}};
 const mkPose=()=>[...Array(33)].map(()=>new V3());
 
 // ================= BAĞLANTI (PeerJS: doğrudan, şifreli WebRTC) =================
@@ -209,7 +216,7 @@ const ODA_HARF="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const odaKodu=()=>{let s="";const r=crypto.getRandomValues(new Uint8Array(6));for(const x of r)s+=ODA_HARF[x%ODA_HARF.length];return s};
 const PEER_ON="hy2-";
 function wrapConn(c){
-  const w={id:c.peer,open:!!c.open,send(o){if(c.open)try{c.send(o)}catch(e){}},close(){try{c.close()}catch(e){}},buffered(){return c.dataChannel?c.dataChannel.bufferedAmount:0}};
+  const w={id:c.peer,open:!!c.open,send(o){if(c.open)try{c.send(o)}catch(e){}},close(){try{c.close()}catch(e){}},buffered(){return c.dataChannel?c.dataChannel.bufferedAmount:0},pc(){return c.peerConnection}};
   c.on("open",()=>{w.open=true;w.onopen&&w.onopen()});
   c.on("data",d=>w.ondata&&w.ondata(d));
   c.on("close",()=>{w.open=false;w.onclose&&w.onclose()});
@@ -254,6 +261,17 @@ function joinRoom(code,{onOpen,onError}){
 }
 const hataMetni=e=>({"peer-unavailable":"Oda bulunamadı — kod doğru mu, yayın açık mı?","unavailable-id":"Bu oda kodu kullanımda","network":"İnternet bağlantısı yok ya da bağlantı sunucusuna ulaşılamıyor","browser-incompatible":"Bu tarayıcı desteklemiyor — Chrome ya da Edge kullan","no-lib":"Bağlantı kütüphanesi yüklenemedi — internetini kontrol et","server-error":"Bağlantı sunucusu yanıt vermiyor, biraz sonra tekrar dene"}[e&&e.type]||("Bağlantı hatası: "+((e&&(e.type||e.message))||"bilinmiyor")));
 
+// doğrudan mı, aktarma sunucusu üzerinden mi?
+async function baglantiTuru(conn){
+  const pc=conn&&conn.pc&&conn.pc();if(!pc||!pc.getStats)return YEREL?"yerel":null;
+  try{const st=await pc.getStats();let pair=null,loc={};
+    st.forEach(r=>{if(r.type==="transport"&&r.selectedCandidatePairId)pair=st.get(r.selectedCandidatePairId)});
+    if(!pair)st.forEach(r=>{if(r.type==="candidate-pair"&&r.state==="succeeded"&&(r.nominated||r.selected))pair=r});
+    if(!pair)return null;loc=st.get(pair.localCandidateId)||{};const rem=st.get(pair.remoteCandidateId)||{};
+    return (loc.candidateType==="relay"||rem.candidateType==="relay")?"aktarma":"dogrudan";
+  }catch(e){return null}
+}
+
 // ================= İZLEYİCİ =================
 {
 const $=id=>document.getElementById(id);
@@ -268,7 +286,7 @@ const MIRR=[...Array(33).keys()];for(const [a,b] of SWAP){MIRR[a]=b;MIRR[b]=a}
 let link=null,conn=null,authed=false,stop=false,code="",pin="",ad="",hostName="",retry=null,authTimer=null,pingTimer=null;
 let buf=[],off=null,rtt=null,rcv=0,rcvT=performance.now(),rfps=0,lastF=0,mirror=false,present=true;
 const A=mkPose(),Bp=mkPose(),P=mkPose(),PM=mkPose(),va=new Float32Array(33),vb=new Float32Array(33),vis=new Float32Array(33),vm=new Float32Array(33);
-const DELAY=110;
+let DELAY=110,intE=40,jitE=10,lastRecv=0,bytes=0,kbps=0,ctype=null,rf=0,rfT=performance.now(),rfps2=60;
 function setSt(t,on){$("st").textContent=t;$("st").classList.toggle("on",!!on)}
 $("form").onsubmit=e=>{
   e.preventDefault();$("err").textContent="";
@@ -299,9 +317,13 @@ function onData(d){
   if(d.t==="kick"){failed("Yayıncı seni yayından çıkardı");return}
   if(d.t==="end"){failed("Yayın sona erdi");man.setVisible(false);return}
   if(!authed)return;
-  if(d.t==="f"&&Array.isArray(d.p)&&d.p.length===99&&typeof d.v==="string"){
+  if(d.t==="f"&&typeof d.b==="string"&&d.b.length<=300&&typeof d.v==="string"&&typeof d.s==="number"){
+    const a=decodeFrame(d.b);if(!a)return;
     const now=performance.now(),o=now-d.s;off=off==null?o:Math.min(off+.05,o);
-    buf.push({s:d.s,p:d.p,v:d.v});if(buf.length>90)buf.shift();rcv++;lastF=now;present=true;
+    // tampon, gelen kare aralığına ve dalgalanmaya göre kendini ayarlar
+    if(lastRecv){const iv=now-lastRecv;intE+=(iv-intE)*.1;jitE+=(Math.abs(iv-intE)-jitE)*.1;DELAY=Math.max(70,Math.min(450,intE*1.5+jitE*2.5+25))}lastRecv=now;
+    bytes+=d.b.length+d.v.length+40;
+    buf.push({s:d.s,a,v:d.v});if(buf.length>90)buf.shift();rcv++;lastF=now;present=true;
   }else if(d.t==="s")present=!!d.on;
   else if(d.t==="pong")rtt=performance.now()-d.c;
   else if(d.t==="r"&&typeof d.e==="string")showReact(d.e.slice(0,4),String(d.n||"").slice(0,20));
@@ -311,6 +333,7 @@ $("reacts").onclick=e=>{const b=e.target.closest("button");if(!b||!conn||!authed
 $("views").onclick=e=>{const b=e.target.closest("button");if(!b)return;
   if(b.id==="mir"){mirror=!mirror;b.classList.toggle("on",mirror);return}
   if(b.id==="trl"){const on=!b.classList.contains("on");b.classList.toggle("on",on);man.setTrails(on);return}
+  if(b.id==="lite"){const on=!stage.light;stage.setLight(on);b.classList.toggle("on",on);return}
   if(b.id==="fs"){const el=$("stage");(document.fullscreenElement?document.exitFullscreen():el.requestFullscreen?.())?.catch?.(()=>{});return}
   stage.view(b.dataset.v);for(const x of $("views").querySelectorAll("[data-v]"))x.classList.toggle("on",x===b)};
 function sample(now){
@@ -326,7 +349,8 @@ function sample(now){
 }
 function loop(){
   const now=performance.now();
-  if(now-rcvT>1000){rfps=Math.round(rcv*1000/(now-rcvT));rcv=0;rcvT=now;hud(now)}
+  if(now-rcvT>1000){rfps=Math.round(rcv*1000/(now-rcvT));kbps=bytes*8/(now-rcvT);bytes=0;rcv=0;rcvT=now;hud(now);if(conn&&authed)baglantiTuru(conn).then(t=>{if(t)ctype=t})}
+  rf++;if(now-rfT>3000){rfps2=rf*1000/(now-rfT);rf=0;rfT=now;if(rfps2<35&&!stage.light&&authed){stage.setLight(true);$("lite").classList.add("on");toast("Akıcılık için hafif moda geçildi")}}
   const ok=authed&&sample(now)&&now-lastF<2500;
   if(ok){let Pu=P,Vu=vis;if(mirror){for(let j=0;j<33;j++){const s=P[MIRR[j]];PM[j].set(-s.x,s.y,s.z);vm[j]=vis[MIRR[j]]}Pu=PM;Vu=vm}
     man.update(Pu,Vu);man.setVisible(true);const hx=(Pu[23].x+Pu[24].x)/2,hz=(Pu[23].z+Pu[24].z)/2;stage.render({x:hx,z:hz})}
@@ -337,6 +361,9 @@ function hud(now){
   if(!authed){$("hud").textContent=conn?"Bağlanıyor…":"Bağlanmayı bekliyor";return}
   const lat=rtt!=null?Math.round(rtt/2+DELAY):null,stale=now-lastF>1500;
   $("hud").innerHTML="";const b=document.createElement("b");b.textContent=hostName;$("hud").append(b,` · ${rfps} kare/sn`+(lat!=null?` · gecikme ~${lat} ms`:""));
+  const d2=document.createElement("div");d2.className="mut";d2.textContent=`${kbps.toFixed(0)} kbit/sn veri · ekran ${Math.round(rfps2)} fps`+(ctype?` · ${{dogrudan:"doğrudan bağlantı",aktarma:"aktarma sunucusu üzerinden",yerel:"yerel test"}[ctype]}`:"");$("hud").append(d2);
+  if(ctype==="aktarma"){const w=document.createElement("div");w.className="warn";w.textContent="Doğrudan bağlanılamadı; ücretsiz aktarma sunucusu yavaş olabilir";$("hud").append(w)}
+  else if(rfps>0&&rfps<12){const w=document.createElement("div");w.className="warn";w.textContent=hostName+" tarafında az kare geliyor (bilgisayarı zorlanıyor olabilir)";$("hud").append(w)}
   if(stale||!present){const w=document.createElement("div");w.className="warn";w.textContent=!present?hostName+" şu an kadrajda değil":"Veri gelmiyor — bağlantı yavaş olabilir";$("hud").append(w)}
 }
 requestAnimationFrame(loop);
